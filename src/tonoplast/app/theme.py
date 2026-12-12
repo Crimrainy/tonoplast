@@ -80,7 +80,10 @@ def inject_minimalist_theme() -> None:
             --color-danger: {COLOR_DANGER};
         }}
 
-        /* Global Typography Standard */
+        /* Global Typography & Transparent Top Bar */
+        header[data-testid="stHeader"] {{
+            background-color: transparent !important;
+        }}
         html, body, [class*="css"], [data-testid="stAppViewContainer"] {{
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important;
             color: {COLOR_TEXT_PRIMARY} !important;
@@ -90,7 +93,7 @@ def inject_minimalist_theme() -> None:
         /* Main Container Spacing & Generous Breathing Room */
         .main .block-container {{
             max-width: 1440px !important;
-            padding: 1.5rem 2.5rem 4rem 2.5rem !important;
+            padding: 1.25rem 2.25rem 3.5rem 2.25rem !important;
         }}
 
         /* Column Horizontal Spacing */
@@ -202,7 +205,9 @@ def inject_minimalist_theme() -> None:
             gap: 0.85rem !important;
             padding: 1.5rem 1rem !important;
         }}
-        [data-testid="stSidebar"] .stButton > button {{
+        [data-testid="stSidebar"] .stButton > button,
+        [data-testid="stSidebar"] .stDownloadButton > button,
+        [data-testid="stSidebar"] [data-testid="stDownloadButton"] button {{
             font-size: 0.82rem !important;
             font-weight: 500 !important;
             padding: 9px 14px !important;
@@ -213,7 +218,9 @@ def inject_minimalist_theme() -> None:
             transition: all 0.15s ease-in-out !important;
             width: 100% !important;
         }}
-        [data-testid="stSidebar"] .stButton > button:hover {{
+        [data-testid="stSidebar"] .stButton > button:hover,
+        [data-testid="stSidebar"] .stDownloadButton > button:hover,
+        [data-testid="stSidebar"] [data-testid="stDownloadButton"] button:hover {{
             border-color: {COLOR_BRAND_PRIMARY} !important;
             background-color: {COLOR_BRAND_PRIMARY} !important;
             color: #FFFFFF !important;
@@ -428,57 +435,44 @@ def inject_minimalist_theme() -> None:
         .stTabs [data-baseweb="tab"]:nth-of-type(2)[aria-selected="true"] p::before {{
             background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231E4D38' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='5' r='3'/%3E%3Ccircle cx='6' cy='19' r='3'/%3E%3Ccircle cx='18' cy='19' r='3'/%3E%3Cpath d='M12 8v4'/%3E%3Cpath d='M6 16v-1a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v1'/%3E%3C/svg%3E") !important;
         }}
-        /* Tab 3: What-If Simulator (Sliders/Sliders-H) */
-        [data-testid="stTab"]:nth-child(3) p::before,
-        button[role="tab"]:nth-child(3) p::before,
-        .stTabs [data-baseweb="tab"]:nth-of-type(3) p::before {{
-            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2368756B' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='4' y1='21' x2='4' y2='14'/%3E%3Cline x1='4' y1='10' x2='4' y2='3'/%3E%3Cline x1='12' y1='21' x2='12' y2='12'/%3E%3Cline x1='12' y1='8' x2='12' y2='3'/%3E%3Cline x1='20' y1='21' x2='20' y2='16'/%3E%3Cline x1='20' y1='12' x2='20' y2='3'/%3E%3Cline x1='1' y1='14' x2='7' y2='14'/%3E%3Cline x1='9' y1='8' x2='15' y2='8'/%3E%3Cline x1='17' y1='16' x2='23' y2='16'/%3E%3C/svg%3E") !important;
-        }}
-        [data-testid="stTab"]:nth-child(3)[aria-selected="true"] p::before,
-        [data-testid="stTab"]:nth-child(3)[data-selected="true"] p::before,
-        button[role="tab"]:nth-child(3)[aria-selected="true"] p::before,
-        button[role="tab"]:nth-child(3)[data-selected="true"] p::before,
-        .stTabs [data-baseweb="tab"]:nth-of-type(3)[aria-selected="true"] p::before {{
-            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231E4D38' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='4' y1='21' x2='4' y2='14'/%3E%3Cline x1='4' y1='10' x2='4' y2='3'/%3E%3Cline x1='12' y1='21' x2='12' y2='12'/%3E%3Cline x1='12' y1='8' x2='12' y2='3'/%3E%3Cline x1='20' y1='21' x2='20' y2='16'/%3E%3Cline x1='20' y1='12' x2='20' y2='3'/%3E%3Cline x1='1' y1='14' x2='7' y2='14'/%3E%3Cline x1='9' y1='8' x2='15' y2='8'/%3E%3Cline x1='17' y1='16' x2='23' y2='16'/%3E%3C/svg%3E") !important;
-        }}
-        /* Tab 4: 10k Scale Benchmark (Stopwatch Timer) */
+        /* Tab 4: What-If Planner (Sliders) */
         [data-testid="stTab"]:nth-child(4) p::before,
         button[role="tab"]:nth-child(4) p::before,
         .stTabs [data-baseweb="tab"]:nth-of-type(4) p::before {{
-            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2368756B' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='13' r='8'/%3E%3Cpath d='M12 9v4l2 2'/%3E%3Cpath d='M10 2h4'/%3E%3Cpath d='M18 6l1.5-1.5'/%3E%3C/svg%3E") !important;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2368756B' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='4' y1='21' x2='4' y2='14'/%3E%3Cline x1='4' y1='10' x2='4' y2='3'/%3E%3Cline x1='12' y1='21' x2='12' y2='12'/%3E%3Cline x1='12' y1='8' x2='12' y2='3'/%3E%3Cline x1='20' y1='21' x2='20' y2='16'/%3E%3Cline x1='20' y1='12' x2='20' y2='3'/%3E%3Cline x1='1' y1='14' x2='7' y2='14'/%3E%3Cline x1='9' y1='8' x2='15' y2='8'/%3E%3Cline x1='17' y1='16' x2='23' y2='16'/%3E%3C/svg%3E") !important;
         }}
         [data-testid="stTab"]:nth-child(4)[aria-selected="true"] p::before,
         [data-testid="stTab"]:nth-child(4)[data-selected="true"] p::before,
         button[role="tab"]:nth-child(4)[aria-selected="true"] p::before,
         button[role="tab"]:nth-child(4)[data-selected="true"] p::before,
         .stTabs [data-baseweb="tab"]:nth-of-type(4)[aria-selected="true"] p::before {{
-            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231E4D38' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='13' r='8'/%3E%3Cpath d='M12 9v4l2 2'/%3E%3Cpath d='M10 2h4'/%3E%3Cpath d='M18 6l1.5-1.5'/%3E%3C/svg%3E") !important;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231E4D38' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='4' y1='21' x2='4' y2='14'/%3E%3Cline x1='4' y1='10' x2='4' y2='3'/%3E%3Cline x1='12' y1='21' x2='12' y2='12'/%3E%3Cline x1='12' y1='8' x2='12' y2='3'/%3E%3Cline x1='20' y1='21' x2='20' y2='16'/%3E%3Cline x1='20' y1='12' x2='20' y2='3'/%3E%3Cline x1='1' y1='14' x2='7' y2='14'/%3E%3Cline x1='9' y1='8' x2='15' y2='8'/%3E%3Cline x1='17' y1='16' x2='23' y2='16'/%3E%3C/svg%3E") !important;
         }}
-        /* Tab 5: Financial ROI Defense (Bar Chart) */
+        /* Tab 3: Import & Templates (Upload / Folder) */
+        [data-testid="stTab"]:nth-child(3) p::before,
+        button[role="tab"]:nth-child(3) p::before,
+        .stTabs [data-baseweb="tab"]:nth-of-type(3) p::before {{
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2368756B' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/%3E%3Cpolyline points='17 8 12 3 7 8'/%3E%3Cline x1='12' y1='3' x2='12' y2='15'/%3E%3C/svg%3E") !important;
+        }}
+        [data-testid="stTab"]:nth-child(3)[aria-selected="true"] p::before,
+        [data-testid="stTab"]:nth-child(3)[data-selected="true"] p::before,
+        button[role="tab"]:nth-child(3)[aria-selected="true"] p::before,
+        button[role="tab"]:nth-child(3)[data-selected="true"] p::before,
+        .stTabs [data-baseweb="tab"]:nth-of-type(3)[aria-selected="true"] p::before {{
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231E4D38' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/%3E%3Cpolyline points='17 8 12 3 7 8'/%3E%3Cline x1='12' y1='3' x2='12' y2='15'/%3E%3C/svg%3E") !important;
+        }}
+        /* Tab 5: Audit & SQL (Database / Shield) */
         [data-testid="stTab"]:nth-child(5) p::before,
         button[role="tab"]:nth-child(5) p::before,
         .stTabs [data-baseweb="tab"]:nth-of-type(5) p::before {{
-            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2368756B' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='18' y1='20' x2='18' y2='10'/%3E%3Cline x1='12' y1='20' x2='12' y2='4'/%3E%3Cline x1='6' y1='20' x2='6' y2='14'/%3E%3C/svg%3E") !important;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2368756B' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/%3E%3C/svg%3E") !important;
         }}
         [data-testid="stTab"]:nth-child(5)[aria-selected="true"] p::before,
         [data-testid="stTab"]:nth-child(5)[data-selected="true"] p::before,
         button[role="tab"]:nth-child(5)[aria-selected="true"] p::before,
         button[role="tab"]:nth-child(5)[data-selected="true"] p::before,
         .stTabs [data-baseweb="tab"]:nth-of-type(5)[aria-selected="true"] p::before {{
-            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231E4D38' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='18' y1='20' x2='18' y2='10'/%3E%3Cline x1='12' y1='20' x2='12' y2='4'/%3E%3Cline x1='6' y1='20' x2='6' y2='14'/%3E%3C/svg%3E") !important;
-        }}
-        /* Tab 6: Data Import & SQL (Settings Gear / Database Engine) */
-        [data-testid="stTab"]:nth-child(6) p::before,
-        button[role="tab"]:nth-child(6) p::before,
-        .stTabs [data-baseweb="tab"]:nth-of-type(6) p::before {{
-            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2368756B' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z'/%3E%3C/svg%3E") !important;
-        }}
-        [data-testid="stTab"]:nth-child(6)[aria-selected="true"] p::before,
-        [data-testid="stTab"]:nth-child(6)[data-selected="true"] p::before,
-        button[role="tab"]:nth-child(6)[aria-selected="true"] p::before,
-        button[role="tab"]:nth-child(6)[data-selected="true"] p::before,
-        .stTabs [data-baseweb="tab"]:nth-of-type(6)[aria-selected="true"] p::before {{
-            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231E4D38' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z'/%3E%3C/svg%3E") !important;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231E4D38' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/%3E%3C/svg%3E") !important;
         }}
 
         /* Dataframe & Tables with Proper Padding */
@@ -500,19 +494,45 @@ def inject_minimalist_theme() -> None:
             margin-bottom: 1.25rem !important;
         }}
 
-        /* Segmented Radio Filter Pills (Clean, Modern, Uncongested) */
+        /* Segmented Radio Filter Pills (Crisp High Contrast & No Clunky Circles) */
         [data-testid="stRadio"] [role="radiogroup"] {{
-            gap: 6px !important;
-            background-color: #F4F6F2 !important;
-            border: 1px solid #DCE3DB !important;
-            padding: 4px 6px !important;
-            border-radius: 10px !important;
+            gap: 4px !important;
+            background-color: #EEF1EC !important;
+            border: 1px solid #D5DDD4 !important;
+            padding: 4px !important;
+            border-radius: 9px !important;
             box-shadow: none !important;
+            flex-wrap: nowrap !important;
         }}
         [data-testid="stRadio"] [role="radiogroup"] label {{
             border-radius: 6px !important;
-            padding: 4px 10px !important;
+            padding: 5px 11px !important;
+            margin: 0 !important;
+            border: 1px solid transparent !important;
+            background-color: transparent !important;
             transition: all 0.15s ease !important;
+            cursor: pointer !important;
+        }}
+        [data-testid="stRadio"] [role="radiogroup"] label > div:first-child {{
+            display: none !important;
+        }}
+        [data-testid="stRadio"] [role="radiogroup"] label p,
+        [data-testid="stRadio"] [role="radiogroup"] label span {{
+            color: #46544B !important;
+            font-weight: 500 !important;
+            font-size: 0.78rem !important;
+            white-space: nowrap !important;
+            margin: 0 !important;
+        }}
+        [data-testid="stRadio"] [role="radiogroup"] label:has(input:checked) {{
+            background-color: #FFFFFF !important;
+            border: 1px solid #C6DBC3 !important;
+            box-shadow: 0 1px 2px rgba(24, 61, 50, 0.08) !important;
+        }}
+        [data-testid="stRadio"] [role="radiogroup"] label:has(input:checked) p,
+        [data-testid="stRadio"] [role="radiogroup"] label:has(input:checked) span {{
+            color: #183D32 !important;
+            font-weight: 700 !important;
         }}
 
         /* Selectboxes & Inputs */
@@ -695,14 +715,16 @@ def format_currency(amount: Any, workspace: Any | None = None) -> str:
 
 
 def summarize_workspace_metrics(marts: dict | None, client: Any = None) -> dict[str, Any]:
-    """Compute live operational counts and currency totals from DuckDB marts without hardcoded numbers."""
-    from tonoplast.engine.domain_config import HOT_SHOT_BENCHMARK_FREIGHT_INR, PLANNING_HORIZON_HOURS
+    """Compute live operational counts and currency totals from DuckDB marts without fabricated constants."""
+    from tonoplast.engine.domain_config import WorkspaceConfig
 
+    ws = WorkspaceConfig.from_env()
     m = marts or {}
     inv_df = m.get("inventory_mart", pd.DataFrame())
     bom_df = m.get("bom_risk_mart", pd.DataFrame())
     triage_df = m.get("triage_queue", pd.DataFrame())
-    roi = m.get("financial_roi_mart", {}) or {}
+    telemetry = m.get("telemetry", {}) or {}
+    summary = m.get("financial_roi_mart", {}) or {}
     sched_df = (
         client.tables.get("PRODUCTION_SCHEDULES", pd.DataFrame())
         if client is not None and hasattr(client, "tables")
@@ -711,12 +733,13 @@ def summarize_workspace_metrics(marts: dict | None, client: Any = None) -> dict[
 
     if len(sched_df) > 0:
         sched_units_ser = pd.to_numeric(sched_df["planned_output_units"], errors="coerce").fillna(0.0)
-        sched_val_ser = pd.to_numeric(sched_df["finished_unit_value_inr"], errors="coerce").fillna(0.0)
+        val_col = "finished_unit_value" if "finished_unit_value" in sched_df.columns else "finished_unit_value_inr"
+        sched_val_ser = pd.to_numeric(sched_df[val_col], errors="coerce").fillna(0.0)
         scheduled_units = int(sched_units_ser.sum())
         scheduled_value = float((sched_units_ser * sched_val_ser).sum())
     else:
         scheduled_units = 0
-        scheduled_value = float(roi.get("total_scheduled_value_inr", 0.0))
+        scheduled_value = float(summary.get("total_scheduled_value", 0.0))
 
     if len(sched_df) > 0 and "assembly_line_id" in sched_df.columns:
         total_lines = int(sched_df["assembly_line_id"].nunique())
@@ -725,90 +748,74 @@ def summarize_workspace_metrics(marts: dict | None, client: Any = None) -> dict[
     else:
         total_lines = 0
 
+    horizon = float(ws.planning_horizon_hours)
     if len(bom_df) > 0:
-        leg_risk_ser = pd.to_numeric(bom_df["revenue_at_risk_legacy_inr"], errors="coerce").fillna(0.0)
-        net_risk_ser = pd.to_numeric(bom_df["revenue_at_risk_net_inr"], errors="coerce").fillna(0.0)
+        leg_risk_ser = pd.to_numeric(bom_df["revenue_at_risk_legacy"], errors="coerce").fillna(0.0)
+        net_risk_ser = pd.to_numeric(bom_df["revenue_at_risk_net"], errors="coerce").fillna(0.0)
         def_ser = pd.to_numeric(bom_df["true_net_deficit_qty"], errors="coerce").fillna(0.0)
-        leg_hrs_ser = pd.to_numeric(bom_df["hours_to_starvation_legacy"], errors="coerce").dropna()
         net_hrs_ser = pd.to_numeric(bom_df["hours_to_starvation_harmonized"], errors="coerce").dropna()
 
         legacy_risk_val = float(leg_risk_ser.sum())
         actual_net_risk_val = float(net_risk_ser.sum())
-        lines_legacy_at_risk = int(bom_df.loc[leg_risk_ser > 0, "assembly_line_id"].nunique())
         net_at_risk_lines = sorted(str(x) for x in bom_df.loc[net_risk_ser > 0, "assembly_line_id"].dropna().unique())
         deficit_parts_count = int((def_ser > 0).sum())
         deficit_lines_count = int(bom_df.loc[def_ser > 0, "assembly_line_id"].nunique())
-        earliest_legacy_hrs = float(leg_hrs_ser.min()) if len(leg_hrs_ser) > 0 else PLANNING_HORIZON_HOURS
-        earliest_net_hrs = float(net_hrs_ser.min()) if len(net_hrs_ser) > 0 else PLANNING_HORIZON_HOURS
+        earliest_net_hrs = float(net_hrs_ser.min()) if len(net_hrs_ser) > 0 else horizon
     else:
         legacy_risk_val = 0.0
         actual_net_risk_val = 0.0
-        lines_legacy_at_risk = 0
         net_at_risk_lines = []
         deficit_parts_count = 0
         deficit_lines_count = 0
-        earliest_legacy_hrs = PLANNING_HORIZON_HOURS
-        earliest_net_hrs = PLANNING_HORIZON_HOURS
+        earliest_net_hrs = horizon
 
     cleared_val = max(0.0, legacy_risk_val - actual_net_risk_val)
 
+    action_verdicts = {
+        "UNMATCHED_PO",
+        "SKU_REVIEW_REQUIRED",
+        "INVALID_OR_MISSING_ETA",
+        "CRITICAL_SHORT_SHIPMENT_EXPOSED",
+        "SHORT_AGAINST_PO",
+    }
     if len(triage_df) > 0:
-        triage_net_ser = pd.to_numeric(triage_df["revenue_at_risk_net_inr"], errors="coerce").fillna(0.0)
-        quarantined_count = len(triage_df)
-        active_threats_count = int((triage_net_ser > 0).sum())
-        cleared_udf_count = int(
-            triage_df["operational_verdict"].isin(
-                ["FALSE_STARVATION_CLEARED_BY_UDF", "HARMONIZED_BUFFER_RESTORED"]
-            ).sum()
-        )
-        non_threat_count = max(0, quarantined_count - active_threats_count)
+        flagged_count = len(triage_df)
+        action_required_count = int(triage_df["operational_verdict"].isin(action_verdicts).sum())
+        auto_resolved_count = max(0, flagged_count - action_required_count)
+        unmatched_po_count = int((triage_df["operational_verdict"] == "UNMATCHED_PO").sum())
     else:
-        quarantined_count = 0
-        active_threats_count = 0
-        cleared_udf_count = 0
-        non_threat_count = 0
+        flagged_count = 0
+        action_required_count = 0
+        auto_resolved_count = 0
+        unmatched_po_count = 0
 
     if len(inv_df) > 0:
-        phantom_val = float(pd.to_numeric(inv_df["phantom_inventory_value_inr"], errors="coerce").fillna(0.0).sum())
+        phantom_val = float(pd.to_numeric(inv_df["phantom_inventory_value"], errors="coerce").fillna(0.0).sum())
         phantom_units = int(pd.to_numeric(inv_df["phantom_inventory_qty"], errors="coerce").fillna(0.0).sum())
     else:
         phantom_val = 0.0
         phantom_units = 0
 
     return {
+        "total_asns": int(telemetry.get("total_asns", 0)),
         "scheduled_units": scheduled_units,
         "scheduled_value": scheduled_value,
         "total_lines": total_lines,
-        "lines_legacy_at_risk": lines_legacy_at_risk,
         "net_at_risk_lines": net_at_risk_lines,
         "secured_lines": max(0, total_lines - len(net_at_risk_lines)),
         "deficit_parts_count": deficit_parts_count,
         "deficit_lines_count": deficit_lines_count,
-        "earliest_legacy_hrs": earliest_legacy_hrs,
         "earliest_net_hrs": earliest_net_hrs,
-        "quarantined_count": quarantined_count,
-        "active_threats_count": active_threats_count,
-        "cleared_udf_count": cleared_udf_count,
-        "non_threat_count": non_threat_count,
-        "legacy_risk_val": legacy_risk_val,
+        "flagged_count": flagged_count,
+        "action_required_count": action_required_count,
+        "auto_resolved_count": auto_resolved_count,
+        "unmatched_po_count": unmatched_po_count,
+        "unreconciled_exposure": legacy_risk_val,
         "actual_net_risk_val": actual_net_risk_val,
         "cleared_val": cleared_val,
         "phantom_val": phantom_val,
         "phantom_units": phantom_units,
-        "legacy_panic_freight_val": float(quarantined_count) * HOT_SHOT_BENCHMARK_FREIGHT_INR,
     }
-
-
-def format_inr_crore_lakh(amount_inr: Any) -> str:
-    """Format numeric Indian Rupee amounts into Cr / L / Rs notation."""
-    val = safe_float(amount_inr)
-    sign = "-" if val < 0 else ""
-    abs_val = abs(val)
-    if abs_val >= 10_000_000:
-        return f"{sign}Rs {abs_val / 10_000_000:.2f} Cr"
-    if abs_val >= 100_000:
-        return f"{sign}Rs {abs_val / 100_000:.2f} L"
-    return f"{sign}Rs {abs_val:,.0f}"
 
 
 def apply_tonoplast_theme(fig: go.Figure, height: int = 400) -> go.Figure:

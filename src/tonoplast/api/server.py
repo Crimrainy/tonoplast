@@ -202,7 +202,7 @@ def create_app(
             "engine_mode": marts["engine_mode"],
             "compute_source": marts["compute_source"],
             "query_latency_ms": marts["query_latency_ms"],
-            "financial_roi": marts["financial_roi_mart"],
+            "exposure_summary": marts["financial_roi_mart"],
             "telemetry": marts["telemetry"],
         }
 
@@ -249,11 +249,11 @@ def create_app(
         )
         return {
             "simulation_parameters": sim["simulation_parameters"],
-            "delta_net_risk_inr": sim["delta_net_risk_inr"],
-            "delta_total_exposure_inr": sim["delta_total_exposure_inr"],
+            "delta_net_exposure": sim["delta_net_exposure"],
+            "delta_total_exposure": sim["delta_total_exposure"],
             "delta_min_hours_to_halt": sim["delta_min_hours_to_halt"],
             "waterfall": sim["waterfall_data"],
-            "financial_roi": sim["simulated"]["financial_roi_mart"],
+            "exposure_summary": sim["simulated"]["financial_roi_mart"],
         }
 
     @v1.post("/overrides", tags=["Triage"])
@@ -303,7 +303,7 @@ def create_app(
         part, method, conf = resolve_supplier_sku(
             req.raw_sku,
             req.po_part_num,
-            catalog_map=client._build_catalog_map() or None,
+            catalog_map=client._build_catalog_map(),
         )
         norm_qty = normalize_uom_quantity(
             req.raw_qty,

@@ -129,7 +129,7 @@ class TonoplastClient:
             "base_uom",
             "standard_pack_size_ea",
             "unit_weight_kg",
-            "standard_cost_inr",
+            "standard_cost",
             "safety_stock_qty",
             "planned_lead_time_days",
             "criticality_class",
@@ -151,8 +151,8 @@ class TonoplastClient:
             "scheduled_start_ts",
             "scheduled_end_ts",
             "planned_output_units",
-            "finished_unit_value_inr",
-            "downtime_burn_rate_inr_hr",
+            "finished_unit_value",
+            "downtime_burn_rate_hr",
             "schedule_status",
         ),
         "WAREHOUSE_INVENTORY_LEDGER": (
@@ -174,7 +174,7 @@ class TonoplastClient:
             "internal_part_num",
             "ordered_qty",
             "ordered_uom",
-            "unit_price_inr",
+            "unit_price",
             "order_date",
             "promised_delivery_date",
             "po_line_status",
@@ -361,13 +361,23 @@ class TonoplastClient:
                     extra_asns = int(os.getenv("TONOPLAST_DEMO_EXTRA_ASNS", "480"))
                     self.tables = generate_dataset(output_dir=str(self.data_dir), extra_asns=extra_asns)
                 else:
-                    self.tables = {k: self._empty_table_df(k) for k in self.REQUIRED_TABLE_KEYS}
+                    self.tables = {k: self.tables.get(k, self._empty_table_df(k)) for k in self.REQUIRED_TABLE_KEYS}
             else:
+                legacy_renames = {
+                    "standard_cost_inr": "standard_cost",
+                    "unit_price_inr": "unit_price",
+                    "finished_unit_value_inr": "finished_unit_value",
+                    "downtime_burn_rate_inr_hr": "downtime_burn_rate_hr",
+                }
                 for f in required_files:
                     t_name = f.replace(".csv", "").upper()
                     fpath = self.data_dir / f
                     if fpath.exists():
-                        self.tables[t_name] = pd.read_csv(fpath)
+                        loaded_df = pd.read_csv(fpath)
+                        loaded_df = loaded_df.rename(
+                            columns={k: v for k, v in legacy_renames.items() if k in loaded_df.columns and v not in loaded_df.columns}
+                        )
+                        self.tables[t_name] = loaded_df
                     else:
                         self.tables[t_name] = self._empty_table_df(t_name)
 
@@ -530,15 +540,14 @@ class TonoplastClient:
                 except Exception as exc:
                     errors.append(f"[LOAD] {table_name} -> {type(exc).__name__}: {str(exc)[:240]}")
 
+            ws_cfg = domain_config.WorkspaceConfig.from_env()
             policies = [
-                ("PLANNING_HORIZON_HOURS", domain_config.PLANNING_HORIZON_HOURS, "TIME_HORIZON", "Standard production cycle buffer horizon in hours"),
-                ("EBITDA_MARGIN_RATIO", domain_config.EBITDA_MARGIN_RATIO, "FINANCIAL", "Protected operating contribution margin ratio on finished vehicles"),
-                ("HOT_SHOT_BENCHMARK_FREIGHT_INR", domain_config.HOT_SHOT_BENCHMARK_FREIGHT_INR, "LOGISTICS", "Dedicated single hot-shot air/road courier charter cost"),
-                ("FREIGHT_BASE_INR", domain_config.FREIGHT_BASE_INR, "LOGISTICS", "Minimum base dispatch fee for dedicated emergency courier"),
-                ("FREIGHT_MAX_INR", domain_config.FREIGHT_MAX_INR, "LOGISTICS", "Maximum ceiling cap on emergency charter per component"),
-                ("FREIGHT_WEIGHT_TARIFF_INR_PER_KG", domain_config.FREIGHT_WEIGHT_TARIFF_INR_PER_KG, "LOGISTICS", "Incremental weight tariff per kilogram"),
-                ("AVOIDED_PANIC_FREIGHT_INR", domain_config.AVOIDED_PANIC_FREIGHT_INR, "FINANCIAL", "Avoided panic freight cost across 3 uncoordinated courier dispatches"),
-                ("TRANSIT_DELAY_DAILY_DECAY", 0.18, "CHAOS_MODEL", "Daily logistics transit drift reduction factor"),
+                ("PLANNING_HORIZON_HOURS", ws_cfg.planning_horizon_hours, "TIME_HORIZON", "Standard production cycle buffer horizon in hours"),
+                ("EBITDA_MARGIN_RATIO", ws_cfg.ebitda_margin_ratio, "FINANCIAL", "Contribution margin ratio on finished assemblies"),
+                ("FREIGHT_BASE", ws_cfg.freight_base, "LOGISTICS", "Optional minimum dispatch fee for expedited shipments"),
+                ("FREIGHT_MAX", ws_cfg.freight_max, "LOGISTICS", "Optional ceiling cap on expedited shipment cost"),
+                ("FREIGHT_WEIGHT_TARIFF_PER_KG", ws_cfg.freight_weight_tariff, "LOGISTICS", "Optional weight tariff per kg for expedite estimates"),
+                ("TRANSIT_DELAY_DAILY_DECAY", 0.18, "SIMULATION", "Daily logistics transit availability decay factor"),
             ]
             for pkey, pval, pcat, pdesc in policies:
                 try:
@@ -726,32 +735,23 @@ class TonoplastClient:
                 inv_mart = base_res.get("inventory_mart", pd.DataFrame())
                 asn_joined = base_res.get("asn_lineage_mart", pd.DataFrame())
                 triage_queue = base_res.get("triage_queue", pd.DataFrame())
-                net_sum = float(risk_df["revenue_at_risk_net_inr"].sum())
-                leg_sum = float(risk_df["revenue_at_risk_legacy_inr"].sum())
-                idle_sum = float(risk_df["plant_idle_cost_inr"].sum())
-                freight_sum = float(risk_df["expedited_freight_cost_inr"].sum())
+                net_sum = float(risk_df["revenue_at_risk_net"].sum())
+                leg_sum = float(risk_df["revenue_at_risk_legacy"].sum())
+                idle_sum = float(risk_df["plant_idle_cost"].sum())
+                freight_sum = float(risk_df["expedited_freight_cost"].sum())
+                margin_ratio = domain_config.WorkspaceConfig.from_env().ebitda_margin_ratio
                 roi_row = {
-                    "legacy_pipeline_risk_inr": leg_sum,
-                    "net_starvation_risk_inr": net_sum,
-                    "false_alarm_value_cleared_inr": max(0.0, leg_sum - net_sum),
-                    "plant_idle_overhead_at_risk_inr": idle_sum,
-                    "contribution_margin_at_risk_inr": round(net_sum * domain_config.EBITDA_MARGIN_RATIO, 2),
-                    "unrecoverable_stoppage_exposure_inr": round(idle_sum + (net_sum * domain_config.EBITDA_MARGIN_RATIO), 2),
-                    "total_plant_loss_exposure_inr": net_sum + idle_sum,
-                    "total_mitigation_cost_inr": freight_sum,
-                    "headline_mitigation_roi_x": (
-                        round(
-                            (idle_sum - domain_config.HOT_SHOT_BENCHMARK_FREIGHT_INR)
-                            / domain_config.HOT_SHOT_BENCHMARK_FREIGHT_INR,
-                            1,
-                        )
-                        if idle_sum > 0 and domain_config.HOT_SHOT_BENCHMARK_FREIGHT_INR > 0
-                        else 0.0
-                    ),
-                    "all_lines_mitigation_roi_x": round((idle_sum - freight_sum) / freight_sum, 1) if freight_sum > 0 else 0.0,
+                    "unreconciled_exposure": leg_sum,
+                    "net_exposure": net_sum,
+                    "false_alarm_value_cleared": max(0.0, leg_sum - net_sum),
+                    "plant_idle_cost": idle_sum,
+                    "contribution_margin_at_risk": round(net_sum * margin_ratio, 2),
+                    "unrecoverable_stoppage_exposure": round(idle_sum + (net_sum * margin_ratio), 2),
+                    "total_stoppage_exposure": net_sum + idle_sum,
+                    "estimated_expedite_cost": freight_sum,
                 }
             else:
-                roi_view_df = timed("view_financial_roi_summary", f"SELECT * FROM {s}.vw_financial_roi_summary")
+                roi_view_df = timed("view_exposure_summary", f"SELECT * FROM {s}.vw_exposure_summary")
                 roi_row = roi_view_df.iloc[0].to_dict() if len(roi_view_df) > 0 else {}
                 inv_mart = timed("view_inventory_true_atp", f"SELECT * FROM {s}.vw_inventory_true_atp")
                 asn_joined = timed("view_asn_harmonized_lineage", f"SELECT * FROM {s}.vw_asn_harmonized_lineage")
@@ -774,11 +774,12 @@ class TonoplastClient:
             )
             if t in self.tables
         }
-        table_row_counts.setdefault("POLICY_PARAMETERS", 8)
+        table_row_counts.setdefault("POLICY_PARAMETERS", 6)
 
         if len(sched_df) > 0:
             sched_units = pd.to_numeric(sched_df["planned_output_units"], errors="coerce").fillna(0.0)
-            sched_vals = pd.to_numeric(sched_df["finished_unit_value_inr"], errors="coerce").fillna(0.0)
+            val_col = "finished_unit_value" if "finished_unit_value" in sched_df.columns else "finished_unit_value_inr"
+            sched_vals = pd.to_numeric(sched_df[val_col], errors="coerce").fillna(0.0)
             total_sched_val = float((sched_units * sched_vals).sum())
         else:
             total_sched_val = 0.0
@@ -788,42 +789,28 @@ class TonoplastClient:
             if len(triage_queue) > 0
             else 0
         )
-        if len(asn_joined) == 0 and len(risk_df) == 0:
-            avoided_panic_freight_total = 0.0
-        elif false_alarms_cleared_count > 0:
-            avoided_panic_freight_total = max(
-                domain_config.AVOIDED_PANIC_FREIGHT_INR,
-                false_alarms_cleared_count * domain_config.HOT_SHOT_BENCHMARK_FREIGHT_INR,
-            )
-        else:
-            avoided_panic_freight_total = 0.0
-        total_freight = float(roi_row.get("total_mitigation_cost_inr", 0.0))
-        total_idle_loss = float(roi_row.get("plant_idle_overhead_at_risk_inr", 0.0))
-        headline_roi_x = (
-            float(roi_row.get("headline_mitigation_roi_x", 0.0))
-            if total_idle_loss > 0
-            else 0.0
+        unmatched_po_count = (
+            int((triage_queue["operational_verdict"] == "UNMATCHED_PO").sum())
+            if len(triage_queue) > 0
+            else 0
         )
-        contrib_margin = float(roi_row.get("contribution_margin_at_risk_inr", 0.0))
-        unrecov_stop = float(roi_row.get("unrecoverable_stoppage_exposure_inr", 0.0))
+        total_freight = float(roi_row.get("estimated_expedite_cost", 0.0))
+        total_idle_loss = float(roi_row.get("plant_idle_cost", 0.0))
+        contrib_margin = float(roi_row.get("contribution_margin_at_risk", 0.0))
+        unrecov_stop = float(roi_row.get("unrecoverable_stoppage_exposure", 0.0))
 
         financial_roi_mart = {
-            "total_scheduled_value_inr": total_sched_val,
-            "legacy_risk_inr": float(roi_row.get("legacy_pipeline_risk_inr", 0.0)),
-            "net_risk_inr": float(roi_row.get("net_starvation_risk_inr", 0.0)),
-            "cleared_by_udf_inr": float(roi_row.get("false_alarm_value_cleared_inr", 0.0)),
-            "total_idle_loss_inr": total_idle_loss,
-            "contribution_margin_at_risk_inr": contrib_margin,
-            "unrecoverable_stoppage_exposure_inr": unrecov_stop,
-            "total_stoppage_exposure_inr": float(roi_row.get("total_plant_loss_exposure_inr", 0.0)),
-            "benchmark_freight_inr": domain_config.HOT_SHOT_BENCHMARK_FREIGHT_INR,
-            "total_freight_cost_inr": total_freight,
-            "headline_roi_x": headline_roi_x,
-            "all_lines_roi_x": float(roi_row.get("all_lines_mitigation_roi_x", 0.0)),
-            "contribution_margin_roi_x": round((contrib_margin - total_freight) / total_freight, 1) if total_freight > 0 else 0.0,
-            "total_financial_roi_x": round((unrecov_stop - total_freight) / total_freight, 1) if total_freight > 0 else 0.0,
+            "total_scheduled_value": total_sched_val,
+            "unreconciled_exposure": float(roi_row.get("unreconciled_exposure", 0.0)),
+            "net_exposure": float(roi_row.get("net_exposure", 0.0)),
+            "cleared_false_alarms_value": float(roi_row.get("false_alarm_value_cleared", 0.0)),
+            "plant_idle_cost": total_idle_loss,
+            "contribution_margin_at_risk": contrib_margin,
+            "unrecoverable_stoppage_exposure": unrecov_stop,
+            "total_stoppage_exposure": float(roi_row.get("total_stoppage_exposure", 0.0)),
+            "estimated_expedite_cost": total_freight,
             "false_alarms_cleared_count": false_alarms_cleared_count,
-            "avoided_panic_freight_inr": avoided_panic_freight_total,
+            "unmatched_po_count": unmatched_po_count,
         }
         stages["triage_and_roi_rollup"] = round((time.perf_counter() - ts) * 1000.0, 2)
 
@@ -868,8 +855,8 @@ class TonoplastClient:
             self._ensure_ready()
             self._sync_simulation_parameters(transit_delay_days, quarantine_defect_pct, demand_surge_multiplier)
             row = self._fetch_df(
-                f"SELECT COALESCE(SUM(revenue_at_risk_net_inr), 0.0) AS net_risk, "
-                f"COALESCE(SUM(total_stoppage_exposure_inr), 0.0) AS exposure "
+                f"SELECT COALESCE(SUM(revenue_at_risk_net), 0.0) AS net_risk, "
+                f"COALESCE(SUM(total_stoppage_exposure), 0.0) AS exposure "
                 f"FROM {self.sql_schema}.vw_bom_line_starvation_risk"
             ).iloc[0]
             return float(row["net_risk"]), float(row["exposure"])
@@ -884,12 +871,12 @@ class TonoplastClient:
         baseline = self.compute_analytical_marts(0, 0.0, 1.0)
         simulated = self.compute_analytical_marts(transit_delay_days, quarantine_defect_pct, demand_surge_multiplier)
 
-        base_net = float(baseline["financial_roi_mart"]["net_risk_inr"])
-        sim_net = float(simulated["financial_roi_mart"]["net_risk_inr"])
+        base_net = float(baseline["financial_roi_mart"]["net_exposure"])
+        sim_net = float(simulated["financial_roi_mart"]["net_exposure"])
         delta_net = sim_net - base_net
 
-        base_exposure = float(baseline["financial_roi_mart"]["total_stoppage_exposure_inr"])
-        sim_exposure = float(simulated["financial_roi_mart"]["total_stoppage_exposure_inr"])
+        base_exposure = float(baseline["financial_roi_mart"]["total_stoppage_exposure"])
+        sim_exposure = float(simulated["financial_roi_mart"]["total_stoppage_exposure"])
         delta_exposure = sim_exposure - base_exposure
 
         def _min_hours(df: pd.DataFrame) -> float:
@@ -923,8 +910,8 @@ class TonoplastClient:
         return {
             "baseline": baseline,
             "simulated": simulated,
-            "delta_net_risk_inr": delta_net,
-            "delta_total_exposure_inr": delta_exposure,
+            "delta_net_exposure": delta_net,
+            "delta_total_exposure": delta_exposure,
             "delta_min_hours_to_halt": delta_hrs,
             "waterfall_data": waterfall_data,
             "simulation_parameters": {
@@ -1252,13 +1239,18 @@ class TonoplastClient:
                 else 0
             )
             phantom_value = (
-                float(pd.to_numeric(inv_df["phantom_inventory_value_inr"], errors="coerce").fillna(0.0).sum())
-                if len(inv_df) > 0 and "phantom_inventory_value_inr" in inv_df.columns
+                float(pd.to_numeric(inv_df["phantom_inventory_value"], errors="coerce").fillna(0.0).sum())
+                if len(inv_df) > 0 and "phantom_inventory_value" in inv_df.columns
                 else 0.0
             )
             active_threats = (
-                int((pd.to_numeric(triage_df["revenue_at_risk_net_inr"], errors="coerce").fillna(0.0) > 0).sum())
-                if len(triage_df) > 0 and "revenue_at_risk_net_inr" in triage_df.columns
+                int((pd.to_numeric(triage_df["revenue_at_risk_net"], errors="coerce").fillna(0.0) > 0).sum())
+                if len(triage_df) > 0 and "revenue_at_risk_net" in triage_df.columns
+                else 0
+            )
+            unmatched_pos = (
+                int((triage_df["operational_verdict"] == "UNMATCHED_PO").sum())
+                if len(triage_df) > 0 and "operational_verdict" in triage_df.columns
                 else 0
             )
 
@@ -1268,21 +1260,20 @@ class TonoplastClient:
                 ("Timezone", ws_cfg.timezone, "Workspace display timezone"),
                 ("DuckDB Schema", self.schema, f"State version {self.state_version}"),
                 ("Generated At (UTC)", datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"), "Point-in-time snapshot"),
-                ("Audit Hash Chain Valid", "VERIFIED" if chain_valid else "MISMATCH", f"{len(audit_df)} audit event(s)"),
+                ("Local Integrity Hash Chain", "VERIFIED" if chain_valid else "MISMATCH", f"{len(audit_df)} audit event(s)"),
                 ("Total ASNs Evaluated", len(asn_df), "Rows in ASN_LINES_RAW"),
-                ("Quarantined ASNs Detected", len(triage_df), "Rows queued in vw_triage_dispatch_queue"),
-                ("Active Threat ASNs", active_threats, "ASNs with positive net stoppage risk"),
-                ("False Alarms Cleared", int(roi.get("false_alarms_cleared_count", 0)), "Cleared by in-DB SKU/UOM UDFs"),
-                ("Total Scheduled Output Value", float(roi.get("total_scheduled_value_inr", 0.0)), ws_cfg.currency_code),
-                ("Legacy Apparent Pipeline Risk", float(roi.get("legacy_pipeline_risk_inr", roi.get("legacy_risk_inr", 0.0))), ws_cfg.currency_code),
-                ("True Net Shortage Risk", float(roi.get("net_risk_inr", 0.0)), ws_cfg.currency_code),
-                ("Avoided False-Alarm Risk (Cleared)", float(roi.get("cleared_by_udf_inr", 0.0)), ws_cfg.currency_code),
+                ("Exceptions Queued", len(triage_df), "Rows in vw_triage_dispatch_queue"),
+                ("Unmatched PO Dispatches", unmatched_pos, "Dispatches missing matching PO line"),
+                ("Active Shortage Dispatches", active_threats, "Dispatches linked to line stoppage exposure"),
+                ("UOM / SKU Alarms Resolved", int(roi.get("false_alarms_cleared_count", 0)), "Cleared by deterministic UOM/SKU matching"),
+                ("Total Scheduled Output Value", float(roi.get("total_scheduled_value", 0.0)), ws_cfg.currency_code),
+                ("Unreconciled Pipeline Exposure", float(roi.get("unreconciled_exposure", 0.0)), ws_cfg.currency_code),
+                ("Confirmed Net Exposure", float(roi.get("net_exposure", 0.0)), ws_cfg.currency_code),
+                ("Resolved Exposure Delta", float(roi.get("cleared_false_alarms_value", 0.0)), ws_cfg.currency_code),
                 ("Phantom Stock Units", phantom_units, "SUM(MAX(0, ERP - WMS))"),
-                ("Phantom Stock Capital Distortion", round(phantom_value, 2), ws_cfg.currency_code),
-                ("Plant Idle Overhead at Risk", float(roi.get("total_idle_loss_inr", 0.0)), ws_cfg.currency_code),
-                ("Total Stoppage Exposure", float(roi.get("total_stoppage_exposure_inr", 0.0)), ws_cfg.currency_code),
-                ("Avoided Panic Freight Savings", float(roi.get("avoided_panic_freight_inr", 0.0)), ws_cfg.currency_code),
-                ("Headline Mitigation ROI (x)", float(roi.get("headline_roi_x", 0.0)), "Avoided downtime vs benchmark freight"),
+                ("Phantom Stock Value Variance", round(phantom_value, 2), ws_cfg.currency_code),
+                ("Plant Downtime Exposure", float(roi.get("plant_idle_cost", 0.0)), ws_cfg.currency_code),
+                ("Total Stoppage Exposure", float(roi.get("total_stoppage_exposure", 0.0)), ws_cfg.currency_code),
             ]
             summary_df = pd.DataFrame(summary_rows, columns=["Metric", "Value", "Notes"])
 

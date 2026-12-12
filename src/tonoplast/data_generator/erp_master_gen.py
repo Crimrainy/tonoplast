@@ -76,7 +76,7 @@ def generate_item_master() -> pd.DataFrame:
         "base_uom",
         "standard_pack_size_ea",
         "unit_weight_kg",
-        "standard_cost_inr",
+        "standard_cost",
         "safety_stock_qty",
         "planned_lead_time_days",
         "criticality_class",
@@ -182,8 +182,8 @@ def generate_production_schedules() -> pd.DataFrame:
         "scheduled_start_ts",
         "scheduled_end_ts",
         "planned_output_units",
-        "finished_unit_value_inr",
-        "downtime_burn_rate_inr_hr",
+        "finished_unit_value",
+        "downtime_burn_rate_hr",
         "schedule_status",
     ]
     return pd.DataFrame(schedules, columns=columns)
@@ -258,7 +258,7 @@ def generate_purchase_orders() -> pd.DataFrame:
         "internal_part_num",
         "ordered_qty",
         "ordered_uom",
-        "unit_price_inr",
+        "unit_price",
         "order_date",
         "promised_delivery_date",
         "po_line_status",

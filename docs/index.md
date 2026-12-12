@@ -2,28 +2,28 @@
 
 **Tonoplast** is an open-core reconciliation engine that turns messy supplier, inventory, and dispatch spreadsheets into verified stock truth, prevented shortages, and recovered cash—without an ERP overhaul.
 
-Powered by embedded **DuckDB** columnar SQL, deterministic Python harmonization UDFs, and a **SHA-256 tamper-evident override ledger**, Tonoplast reconciles CSV and Excel sheets directly inside your plant or local environment with zero external ETL servers.
+Powered by embedded **DuckDB** columnar SQL, deterministic Python UOM/SKU/date harmonization UDFs, and a sequential local **SHA-256 override log**, Tonoplast reconciles CSV and Excel sheets on your local machine or server with zero external ETL servers.
 
 ---
 
 ## What Tonoplast Solves
 
-1. **Supplier SKU Drift & Packaging Mismatches**: Automatically maps vendor SKU aliases and converts `BOX_100`, `PK_50`, `CRATE_40`, `BAG_250`, `DZN`, and `MT` ↔ `KG` ↔ `EA` quantities inside DuckDB before false shortage alarms fire.
-2. **Phantom Warehouse Inventory (`True ATP`)**: Deducts unpickable allocations, physical cycle-count variance, and QA holds (`ATP = max(0, Q_wms - Q_allocated - Q_hold)`).
-3. **Multi-Level BOM Starvation Exposure**: Traces deficits across arbitrary BOM depths (`WITH RECURSIVE`) into assembly-line starvation hours and idle-burn vs. hot-shot freight economics.
-4. **Actionable Audit & Excel Deliverables**: Exports a formatted 5-sheet `.xlsx` Reconciliation Pack (`GET /api/v1/export/reconciliation`) backed by a verifiable SHA-256 override trail.
+1. **Unmatched POs & Dispatch Exceptions**: Surfaces `UNMATCHED_PO`, `SHORT_AGAINST_PO`, `INVALID_OR_MISSING_ETA`, `SKU_REVIEW_REQUIRED`, and duplicates cleanly instead of silently dropping unlinked ASNs.
+2. **Supplier SKU Drift & Packaging Mismatches**: Maps uploaded vendor SKU aliases and converts `BOX_100`, `PK_50`, `CRATE_40`, `BAG_250`, `DZN`, and `MT` ↔ `KG` ↔ `EA` quantities deterministically inside DuckDB.
+3. **Phantom Warehouse Inventory (`True ATP`)**: Deducts unpickable allocations, physical cycle-count variance, and QA holds (`ATP = max(0, Q_wms - Q_allocated - Q_hold)`).
+4. **Multi-Level BOM & 5-Sheet Excel Export**: Traces component deficits across arbitrary BOM depths (`WITH RECURSIVE`) and exports a currency-neutral `.xlsx` Reconciliation Pack (`GET /api/v1/export/reconciliation`).
 
 ---
 
 ## Live Preview
 
-### Inbound Triage Cockpit (`:8501`)
-**Tonoplast Guard** neutralizes supplier SKU/UOM false alarms inside DuckDB RAM while highlighting genuine BOM shortages and phantom inventory distortion:
+### Reconciliation Queue (`:8501`)
+Surfaces unmatched purchase orders, SKU/UOM conversions, short shipments, and duplicate notices alongside physical warehouse True ATP and BOM shortages:
 
-![Tonoplast Operational Cockpit Tab 1 Inbound Triage](assets/screenshots/cockpit-triage.png)
+![Tonoplast Operational Reconciliation Queue](assets/screenshots/cockpit-triage.png)
 
 ### Exported 5-Sheet Reconciliation Workbook (`tonoplast_reconciliation_pack.xlsx`)
-Download the structured 5-sheet audit pack (`Executive_Summary`, `ASN_Reconciliation`, `True_ATP_&_Phantom_Stock`, `BOM_Starvation_Risks`, `SHA256_Audit_Ledger`) directly from the UI or `GET /api/v1/export/reconciliation`:
+Download the currency-neutral 5-sheet audit pack (`Executive_Summary`, `ASN_Reconciliation`, `True_ATP_&_Phantom_Stock`, `BOM_Starvation_Risks`, `SHA256_Audit_Ledger`) directly from the UI or `GET /api/v1/export/reconciliation`:
 
 ![Tonoplast Exported 5-Sheet Excel Reconciliation Pack](assets/screenshots/reconciliation-workbook.png)
 

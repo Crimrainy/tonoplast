@@ -54,16 +54,11 @@ Or launch either service individually (set `TONOPLAST_DB_PATH=:memory:` if launc
 
 ---
 
-## 3. Clean Plant Startup (`TONOPLAST_DEMO_MODE=false`) & Importing Real Data
+## 3. Clean Plant Startup & Importing Real Data
 
-To start with an empty workspace (zero synthetic automotive demo rows), set `TONOPLAST_DEMO_MODE=false` in `.env` or your Docker environment:
+By default (`TONOPLAST_DEMO_MODE=false`), Tonoplast initializes empty DuckDB schema tables (`0` rows) and lets you load your own CSV/Excel files or click **Load Sample Manufacturing Dataset** inside **Tab 1** for evaluation.
 
-```powershell
-$env:TONOPLAST_DEMO_MODE = "false"
-.\.venv\Scripts\python.exe scripts/entrypoint.py
-```
-
-Download blank CSV or multi-sheet Excel templates from **Tab 6 (`6. Data Import & SQL`)** or the REST API:
+Download blank CSV or multi-sheet Excel templates from **Tab 3 (`3. Import & Templates`)** or the REST API:
 
 ```bash
 # Download an 8-sheet starter Excel workbook (guide + 8 canonical sheets)

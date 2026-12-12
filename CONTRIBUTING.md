@@ -13,8 +13,8 @@ pytest -v
 
 ## Running Locally
 
-- **Unified API + Cockpit UI (Recommended)**: `python scripts/entrypoint.py` (starts `:8000` API + `:8501` UI sharing one DuckDB instance)
-- **Clean Empty Workspace Mode**: set `TONOPLAST_DEMO_MODE=false` to boot without synthetic demo rows
+- **Unified API + UI (Recommended)**: `python scripts/entrypoint.py` (starts `:8000` API + `:8501` UI sharing one DuckDB instance)
+- **Clean Empty Startup (Default)**: `TONOPLAST_DEMO_MODE=false` boots empty schema tables; load sample plant data anytime inside Tab 1 or via `TONOPLAST_DEMO_MODE=true`
 - **Standalone UI / API**: `python -m streamlit run src/tonoplast/app/app.py` or `python -m uvicorn tonoplast.api.server:app --reload`
 - **Sample Demo Dataset**: `python -m tonoplast.data_generator.generate_all --extra-asns 480`
 

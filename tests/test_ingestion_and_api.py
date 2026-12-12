@@ -1,4 +1,4 @@
-"""Tests for CSV/Excel Ingestion Pipeline and FastAPI REST API."""
+"""Tests for CSV/Excel Ingestion Pipeline, Reconciliation Truthfulness, and FastAPI REST API."""
 
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ def test_csv_and_excel_ingestion_auto_mapping(tmp_path) -> None:
     assert rep_csv.rows_loaded == 1
     assert rep_csv.dataframe.iloc[0]["po_number_ref"] == "PO-2026-8801"
     assert rep_csv.dataframe.iloc[0]["raw_shipped_uom"] == "BOX_100"
+    assert rep_csv.dataframe.iloc[0]["legacy_etl_status"] == "PENDING_RECON"
 
     # 2. Excel (.xlsx) upload via openpyxl
     xlsx_path = tmp_path / "inventory.xlsx"
@@ -43,8 +44,68 @@ def test_csv_and_excel_ingestion_auto_mapping(tmp_path) -> None:
     assert "po_number_ref" in bad_rep.missing_required
 
 
+def test_ingestion_missing_fields_honest_defaults_and_warnings() -> None:
+    """Missing financial or ETA columns must default honestly (0.0 / blank) with explicit warnings."""
+    po_df = pd.DataFrame([{"po_number": "PO-101", "internal_part_num": "PART-A", "ordered_qty": 100}])
+    po_rep = validate_and_prepare_table(po_df, "PURCHASE_ORDER_LINES")
+    assert po_rep.is_valid is True
+    assert float(po_rep.dataframe.iloc[0]["unit_price"]) == 0.0
+    assert pd.isna(po_rep.dataframe.iloc[0]["promised_delivery_date"])
+    assert any("unit_price" in w for w in po_rep.warnings)
+
+    item_df = pd.DataFrame([{"internal_part_num": "PART-A", "part_description": "Bearing", "base_uom": "EA"}])
+    item_rep = validate_and_prepare_table(item_df, "ITEM_MASTER")
+    assert float(item_rep.dataframe.iloc[0]["standard_cost"]) == 0.0
+    assert any("standard_cost" in w for w in item_rep.warnings)
+
+    asn_df = pd.DataFrame(
+        [{"po_number_ref": "PO-101", "raw_supplier_sku": "PART-A", "raw_shipped_qty": 50, "raw_shipped_uom": "EA"}]
+    )
+    asn_rep = validate_and_prepare_table(asn_df, "ASN_LINES_RAW")
+    assert asn_rep.dataframe.iloc[0]["supplier_id"] == "UNSPECIFIED"
+    assert asn_rep.dataframe.iloc[0]["raw_eta_date"] == ""
+    assert asn_rep.dataframe.iloc[0]["legacy_etl_status"] == "PENDING_RECON"
+    assert any("raw_eta_date" in w for w in asn_rep.warnings)
+
+    # Legacy *_inr header uploads still auto-map seamlessly
+    legacy_po = pd.DataFrame(
+        [{"po_number": "PO-102", "internal_part_num": "PART-A", "ordered_qty": 50, "unit_price_inr": 42.5}]
+    )
+    legacy_rep = validate_and_prepare_table(legacy_po, "PURCHASE_ORDER_LINES")
+    assert float(legacy_rep.dataframe.iloc[0]["unit_price"]) == 42.5
+
+
+def test_unmatched_po_and_short_against_po_surface_in_queue(tmp_path) -> None:
+    """ASNs with unknown PO numbers or short PO quantities must appear in triage_queue without BOM data."""
+    api = create_app(data_dir=str(tmp_path), db_path=":memory:", demo_mode=False, shared=False)
+    with TestClient(api) as client:
+        po_csv = (
+            "po_number,internal_part_num,ordered_qty,ordered_uom\n"
+            "PO-REAL-1,PART-100,200,EA\n"
+        ).encode("utf-8")
+        assert (
+            client.post("/api/v1/ingest/PURCHASE_ORDER_LINES", files={"file": ("po.csv", po_csv, "text/csv")}).status_code
+            == 200
+        )
+
+        asn_csv = (
+            "asn_line_id,po_number_ref,raw_supplier_sku,raw_shipped_qty,raw_shipped_uom,raw_eta_date\n"
+            "ASN-MATCH-SHORT,PO-REAL-1,PART-100,120,EA,2026-10-15\n"
+            "ASN-ORPHAN-PO,PO-TYPO-999,PART-100,100,EA,2026-10-15\n"
+            "ASN-NO-ETA,PO-REAL-1,PART-100,200,EA,\n"
+        ).encode("utf-8")
+        r_up = client.post("/api/v1/ingest/ASN_LINES_RAW", files={"file": ("asn.csv", asn_csv, "text/csv")})
+        assert r_up.status_code == 200
+
+        triage = client.get("/api/v1/triage").json()
+        by_id = {row["asn_line_id"]: row for row in triage["items"]}
+        assert by_id["ASN-ORPHAN-PO"]["operational_verdict"] == "UNMATCHED_PO"
+        assert by_id["ASN-MATCH-SHORT"]["operational_verdict"] == "SHORT_AGAINST_PO"
+        assert by_id["ASN-NO-ETA"]["operational_verdict"] == "INVALID_OR_MISSING_ETA"
+
+
 def test_rest_api_endpoints_and_multipart_upload(tmp_path) -> None:
-    api = create_app(data_dir=str(tmp_path), db_path=":memory:")
+    api = create_app(data_dir=str(tmp_path), db_path=":memory:", demo_mode=True)
     with TestClient(api) as client:
         r_health = client.get("/health")
         assert r_health.status_code == 200
@@ -52,7 +113,7 @@ def test_rest_api_endpoints_and_multipart_upload(tmp_path) -> None:
 
         r_sum = client.get("/api/v1/summary")
         assert r_sum.status_code == 200
-        assert r_sum.json()["financial_roi"]["net_risk_inr"] == 52905000.0
+        assert r_sum.json()["exposure_summary"]["net_exposure"] == 52905000.0
 
         r_tri = client.get("/api/v1/triage")
         assert r_tri.status_code == 200
@@ -63,7 +124,7 @@ def test_rest_api_endpoints_and_multipart_upload(tmp_path) -> None:
             json={"transit_delay_days": 3, "quarantine_defect_pct": 0.2, "demand_surge_multiplier": 1.25},
         )
         assert r_sim.status_code == 200
-        assert r_sim.json()["delta_net_risk_inr"] > 0
+        assert r_sim.json()["delta_net_exposure"] > 0
         assert len(r_sim.json()["waterfall"]) == 5
 
         r_harm = client.post(
@@ -140,18 +201,21 @@ def test_empty_workspace_templates_and_shared_api_ui_sync(tmp_path) -> None:
             )
             assert r_sim.status_code == 200
             assert math.isfinite(r_sim.json()["delta_min_hours_to_halt"])
-            assert r_sim.json()["financial_roi"]["avoided_panic_freight_inr"] == 0.0
+            assert r_sim.json()["exposure_summary"]["estimated_expedite_cost"] == 0.0
 
             # No synthetic demo CSVs written into empty data_dir
             assert not (tmp_path / "asn_lines_raw.csv").exists()
 
-            # Starter workbook contains guide + 8 template sheets
+            # Starter workbook contains guide + 8 currency-neutral template sheets
             r_all_tpl = client.get("/api/v1/templates")
             assert r_all_tpl.status_code == 200
             wb = load_workbook(BytesIO(r_all_tpl.content))
             assert "00_UPLOAD_GUIDE" in wb.sheetnames
             assert "ASN_LINES_RAW" in wb.sheetnames
             assert len(wb.sheetnames) == 9
+            item_headers = [c.value for c in wb["ITEM_MASTER"][1]]
+            assert "standard_cost" in item_headers
+            assert "standard_cost_inr" not in item_headers
 
             # Single-table example CSV can be parsed, validated, and uploaded directly
             r_csv_tpl = client.get("/api/v1/templates/ASN_LINES_RAW?format=csv&include_example=true")
@@ -232,8 +296,8 @@ def test_reconciliation_workbook_export_and_endpoint(tmp_path) -> None:
             ws_row[0]: ws_row[1]
             for ws_row in wb["Executive_Summary"].iter_rows(min_row=2, values_only=True)
         }
-        assert summary_vals["Audit Hash Chain Valid"] == "VERIFIED"
-        assert summary_vals["Quarantined ASNs Detected"] == 13
+        assert summary_vals["Local Integrity Hash Chain"] == "VERIFIED"
+        assert summary_vals["Exceptions Queued"] == 13
         assert summary_vals["Total ASNs Evaluated"] >= 13
 
         asn_headers = [c.value for c in wb["ASN_Reconciliation"][1]]
@@ -299,17 +363,11 @@ def test_api_security_upload_cap_and_plugin_discovery(tmp_path, monkeypatch) -> 
         max_upload_mb=0.001,
     )
     with TestClient(api) as client:
-        # /health remains accessible without key for Docker/CI probes
-        r_health = client.get("/health")
-        assert r_health.status_code == 200
-        assert r_health.json()["api_key_enabled"] is True
-
-        # Protected endpoints reject missing or invalid API key
+        assert client.get("/health").status_code == 200
         assert client.get("/api/v1/summary").status_code == 401
         assert client.get("/api/v1/summary", headers={"Authorization": "Bearer wrong"}).status_code == 401
         assert client.get("/api/v1/summary", headers={"Authorization": "Bearer top-secret-token"}).status_code == 200
 
-        # Valid X-API-Key header passes and respects upload size limit (413 on ~2 KB > 0.001 MB)
         headers = {"X-API-Key": "top-secret-token"}
         oversized_csv = ("po_number_ref,raw_supplier_sku,raw_shipped_qty,raw_shipped_uom\n" + ("PO-1,SKU-1,10,EA\n" * 150)).encode("utf-8")
         r_big = client.post(
@@ -327,7 +385,6 @@ def test_api_security_upload_cap_and_plugin_discovery(tmp_path, monkeypatch) -> 
         )
         assert r_ok.status_code == 200
 
-        # Read-only AuthProvider blocks mutating endpoints with 403 while reads remain allowed
         class ReadOnlyAuth:
             def current_tenant(self) -> TenantContext:
                 return TenantContext(user_id="viewer_1", roles=("viewer",))

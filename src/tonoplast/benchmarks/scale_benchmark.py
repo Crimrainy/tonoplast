@@ -66,7 +66,7 @@ def benchmark_legacy_row_by_row(
             str(item["base_uom"]),
             float(item["standard_pack_size_ea"]),
             float(item["unit_weight_kg"]),
-            float(item.get("standard_cost_inr", 100.0)),
+            float(item.get("standard_cost", item.get("standard_cost_inr", 0.0))),
         )
         for item in item_records
     }
@@ -118,8 +118,8 @@ def benchmark_legacy_row_by_row(
     for sched in sched_records:
         parent = str(sched["parent_part_num"])
         planned = float(sched["planned_output_units"])
-        unit_val = float(sched["finished_unit_value_inr"])
-        burn_rate = float(sched["downtime_burn_rate_inr_hr"])
+        unit_val = float(sched.get("finished_unit_value", sched.get("finished_unit_value_inr", 0.0)))
+        burn_rate = float(sched.get("downtime_burn_rate_hr", sched.get("downtime_burn_rate_inr_hr", 0.0)))
 
         for bom in bom_records:
             if str(bom["parent_part_num"]) == parent:
@@ -165,8 +165,8 @@ def benchmark_legacy_row_by_row(
         "network_shuffles": len(asn_df) if network_hop_penalty_ms > 0 else 0,
         "ram_footprint_mb": ram_mb,
         "final_starved_components_count": len(line_deficits),
-        "total_revenue_at_risk_inr": round(total_revenue_at_risk, 2),
-        "total_idle_loss_inr": round(total_idle_loss, 2),
+        "total_revenue_at_risk": round(total_revenue_at_risk, 2),
+        "total_idle_loss": round(total_idle_loss, 2),
     }
 
 

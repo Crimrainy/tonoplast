@@ -191,7 +191,7 @@ def generate_inbound_asn_chaos(
         ord_qty = float(po_row["ordered_qty"])
 
         chosen_anomaly = str(rng.choice(labels, p=probs))
-        etl_status = statuses[chosen_anomaly]
+        etl_status = "HISTORICAL_ARCHIVE"
 
         days_ago = int(rng.integers(3, 45))
         ship_dt = REFERENCE_MONDAY.date() - timedelta(days=days_ago)

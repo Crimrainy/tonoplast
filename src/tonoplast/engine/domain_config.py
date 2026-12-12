@@ -41,12 +41,21 @@ def resolve_currency_symbol(currency_code: str, raw_symbol: str | None = None) -
     return DEFAULT_CURRENCY_SYMBOLS.get(code, code)
 
 
+def _parse_float_env(raw: str | None, default: float) -> float:
+    if raw is None or not str(raw).strip():
+        return default
+    try:
+        return float(str(raw).strip())
+    except ValueError:
+        return default
+
+
 @dataclass(frozen=True)
 class WorkspaceConfig:
     """Tenant/plant runtime configuration loaded from environment variables."""
 
-    facility_name: str = os.getenv("TONOPLAST_FACILITY_NAME", "Demo Plant-1 • Assembly Operations")
-    planner_role: str = os.getenv("TONOPLAST_PLANNER_ROLE", "Inbound Materials & Line-Feed Planner")
+    facility_name: str = os.getenv("TONOPLAST_FACILITY_NAME", "Default Plant Workspace")
+    planner_role: str = os.getenv("TONOPLAST_PLANNER_ROLE", "Inbound & Materials Operations")
     currency_code: str = os.getenv("TONOPLAST_CURRENCY_CODE", "INR").strip().upper()
     currency_symbol: str = resolve_currency_symbol(
         os.getenv("TONOPLAST_CURRENCY_CODE", "INR"),
@@ -57,14 +66,19 @@ class WorkspaceConfig:
     db_path: str = os.getenv("TONOPLAST_DB_PATH", ":memory:")
     schema_name: str = os.getenv("TONOPLAST_SCHEMA", "tonoplast")
     demo_mode: bool = parse_bool_env(os.getenv("TONOPLAST_DEMO_MODE"), default=True)
+    planning_horizon_hours: float = _parse_float_env(os.getenv("TONOPLAST_PLANNING_HORIZON_HOURS"), 48.0)
+    ebitda_margin_ratio: float = _parse_float_env(os.getenv("TONOPLAST_CONTRIBUTION_MARGIN_RATIO"), 0.15)
+    freight_base: float = _parse_float_env(os.getenv("TONOPLAST_FREIGHT_BASE"), 0.0)
+    freight_max: float = _parse_float_env(os.getenv("TONOPLAST_FREIGHT_MAX"), 0.0)
+    freight_weight_tariff: float = _parse_float_env(os.getenv("TONOPLAST_FREIGHT_PER_KG"), 0.0)
 
     @classmethod
     def from_env(cls) -> "WorkspaceConfig":
         """Build a fresh WorkspaceConfig snapshot from current process env vars."""
         code = os.getenv("TONOPLAST_CURRENCY_CODE", "INR").strip().upper() or "INR"
         return cls(
-            facility_name=os.getenv("TONOPLAST_FACILITY_NAME", "Demo Plant-1 • Assembly Operations"),
-            planner_role=os.getenv("TONOPLAST_PLANNER_ROLE", "Inbound Materials & Line-Feed Planner"),
+            facility_name=os.getenv("TONOPLAST_FACILITY_NAME", "Default Plant Workspace"),
+            planner_role=os.getenv("TONOPLAST_PLANNER_ROLE", "Inbound & Materials Operations"),
             currency_code=code,
             currency_symbol=resolve_currency_symbol(code, os.getenv("TONOPLAST_CURRENCY_SYMBOL")),
             timezone=os.getenv("TONOPLAST_TIMEZONE", "UTC"),
@@ -72,6 +86,11 @@ class WorkspaceConfig:
             db_path=os.getenv("TONOPLAST_DB_PATH", ":memory:"),
             schema_name=os.getenv("TONOPLAST_SCHEMA", "tonoplast"),
             demo_mode=parse_bool_env(os.getenv("TONOPLAST_DEMO_MODE"), default=True),
+            planning_horizon_hours=_parse_float_env(os.getenv("TONOPLAST_PLANNING_HORIZON_HOURS"), 48.0),
+            ebitda_margin_ratio=_parse_float_env(os.getenv("TONOPLAST_CONTRIBUTION_MARGIN_RATIO"), 0.15),
+            freight_base=_parse_float_env(os.getenv("TONOPLAST_FREIGHT_BASE"), 0.0),
+            freight_max=_parse_float_env(os.getenv("TONOPLAST_FREIGHT_MAX"), 0.0),
+            freight_weight_tariff=_parse_float_env(os.getenv("TONOPLAST_FREIGHT_PER_KG"), 0.0),
         )
 
 
@@ -85,28 +104,22 @@ PLANNING_HORIZON_HOURS: float = 48.0
 """Standard production cycle buffer horizon in hours."""
 
 # ==============================================================================
-# 2. FINANCIAL ROI & MARGIN POLICIES
+# 2. MARGIN & OPTIONAL EXPEDITE POLICIES (NEUTRAL BY DEFAULT)
 # ==============================================================================
 EBITDA_MARGIN_RATIO: float = 0.15
-"""Protected operating contribution margin ratio on finished assemblies."""
-
-AVOIDED_PANIC_FREIGHT_INR: float = 135000.0
-"""Estimated avoided panic freight cost across 3 uncoordinated emergency dispatches."""
-
-HOT_SHOT_BENCHMARK_FREIGHT_INR: float = 45000.0
-"""Dedicated single hot-shot air/road courier charter cost for emergency component rescue."""
+"""Default contribution margin ratio on finished assemblies (override via TONOPLAST_CONTRIBUTION_MARGIN_RATIO)."""
 
 # ==============================================================================
-# 3. EXPEDITED FREIGHT TARIFF BRACKETS
+# 3. OPTIONAL EXPEDITED FREIGHT TARIFF BRACKETS (UNCONFIGURED = 0.0)
 # ==============================================================================
-FREIGHT_BASE_INR: float = 25000.0
-"""Minimum base dispatch fee for dedicated courier / hot-shot transit."""
+FREIGHT_BASE: float = 0.0
+"""Minimum base dispatch fee for optional expedite estimates (configure via TONOPLAST_FREIGHT_BASE)."""
 
-FREIGHT_MAX_INR: float = 75000.0
-"""Maximum ceiling cap on standard regional air/road emergency charter per component."""
+FREIGHT_MAX: float = 0.0
+"""Optional ceiling cap per expedited dispatch (configure via TONOPLAST_FREIGHT_MAX)."""
 
-FREIGHT_WEIGHT_TARIFF_INR_PER_KG: float = 4.5
-"""Incremental weight tariff per kilogram for expedited component dispatch."""
+FREIGHT_WEIGHT_TARIFF_PER_KG: float = 0.0
+"""Optional weight tariff per kg for expedite estimates (configure via TONOPLAST_FREIGHT_PER_KG)."""
 
 # ==============================================================================
 # 4. HARMONIZATION & CONFIDENCE THRESHOLDS

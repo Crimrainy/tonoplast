@@ -1,170 +1,153 @@
-"""Tab 1: Actionable Shortage-Risk Queue & 1-Click Fast-Resolution Workbench."""
+"""Tab 1: Reconciliation Queue & Manual Dispatch Approval Workbench."""
 
 from __future__ import annotations
 
+from datetime import date
 import pandas as pd
 import streamlit as st
 
 from tonoplast.app.theme import (
-    COLOR_BORDER,
     COLOR_BRAND_PRIMARY,
-    COLOR_BRAND_SOFT,
     COLOR_DANGER,
-    COLOR_SURFACE,
-    COLOR_TEXT_PRIMARY,
     COLOR_TEXT_SECONDARY,
     format_currency,
     safe_float,
     summarize_workspace_metrics,
 )
 from tonoplast.engine import TonoplastClient
-from tonoplast.engine.domain_config import HOT_SHOT_BENCHMARK_FREIGHT_INR
 
-DEFECT_LABELS = {
-    "SKU_DRIFT_AND_UOM_BOX": "Alias SKU + Box-100",
-    "SKU_DRIFT_AND_UOM_BAG": "Fuzzy SKU + Bag-250",
-    "EPOCH_DATE_AND_UOM_BOX": "Corrupt Unix Date + Box",
-    "SKU_HYPHEN_STRIPPED": "Stripped Hyphen (OCR)",
-    "OCR_SKU_ALIAS_AND_BOX": "OCR Vendor Code + Box",
-    "UOM_MT_VS_KG_CLEAN_QTY": "MT to KG Multiplier",
-    "SPLIT_PO_AND_UOM_CRATE": "Crate-50 + Split Shortage",
+EXCEPTION_LABELS = {
+    "SKU_DRIFT_AND_UOM_BOX": "SKU Alias + Box UOM",
+    "SKU_DRIFT_AND_UOM_BAG": "SKU Alias + Bag UOM",
+    "EPOCH_DATE_AND_UOM_BOX": "Unix Epoch + Box UOM",
+    "SKU_HYPHEN_STRIPPED": "Hyphen Stripped SKU",
+    "OCR_SKU_ALIAS_AND_BOX": "Catalog Alias + Box UOM",
+    "UOM_MT_VS_KG_CLEAN_QTY": "Weight MT -> KG",
+    "SPLIT_PO_AND_UOM_CRATE": "Crate UOM + Split PO",
     "SPLIT_PO_SHORT_SHIPMENT": "Split PO Short-Shipment",
-    "UOM_MT_VS_KG_SHORTAGE": "MT to KG + Shortage",
-    "SKU_ALIAS_AND_SHORT_QTY": "Catalog Alias + Shortage",
+    "UOM_MT_VS_KG_SHORTAGE": "MT -> KG + Short Qty",
+    "SKU_ALIAS_AND_SHORT_QTY": "Catalog Alias + Short Qty",
     "DUPLICATE_ASN_RETRANSMIT": "Duplicate Retransmit",
-    "WEIGHT_MT_TO_EA_INVERSION": "Weight MT to Piece (EA)",
+    "WEIGHT_MT_TO_EA_INVERSION": "Weight MT -> EA",
+    "SUPPLIER_DISPATCH_UPLOAD": "CSV / Excel Upload",
 }
 
-DEFECT_DESCRIPTIONS_LEGACY = {
-    "SKU_DRIFT_AND_UOM_BOX": "Unrecognized SKU Drift & Non-Standard Packaging (BOX_100)",
-    "SKU_DRIFT_AND_UOM_BAG": "Unrecognized SKU Drift & Bulk Bag Packaging (BAG_250)",
-    "EPOCH_DATE_AND_UOM_BOX": "Corrupt Unix Epoch Timestamp & Crate Inversion",
-    "SKU_HYPHEN_STRIPPED": "OCR Parsing Failure (Missing Hyphen in Part Number)",
-    "OCR_SKU_ALIAS_AND_BOX": "Unmapped Vendor Catalog Alias & Packaging Mismatch",
-    "UOM_MT_VS_KG_CLEAN_QTY": "Metric Ton to Kilogram Unit Conversion Mismatch",
-    "SPLIT_PO_AND_UOM_CRATE": "Unrecognized Crate Packaging & PO Short-Shipment",
-    "SPLIT_PO_SHORT_SHIPMENT": "Partial Delivery Shortfall against Active Purchase Order",
-    "UOM_MT_VS_KG_SHORTAGE": "Metric Ton Unit Inversion & Physical Weight Deficit",
-    "SKU_ALIAS_AND_SHORT_QTY": "Unrecognized Catalog Code & Confirmed Material Shortage",
-    "DUPLICATE_ASN_RETRANSMIT": "Duplicate Transmission ID Quarantined by Gate System",
-    "WEIGHT_MT_TO_EA_INVERSION": "Weight Metric Ton to Piece Conversion Mismatch",
+ACTION_VERDICTS = {
+    "UNMATCHED_PO",
+    "SKU_REVIEW_REQUIRED",
+    "INVALID_OR_MISSING_ETA",
+    "CRITICAL_SHORT_SHIPMENT_EXPOSED",
+    "SHORT_AGAINST_PO",
+}
+
+RESOLVED_VERDICTS = {
+    "FALSE_STARVATION_CLEARED_BY_UDF",
+    "HARMONIZED_BUFFER_RESTORED",
+    "CLEAN_MATCH",
+    "DUPLICATE_PAYLOAD_SUPPRESSED",
 }
 
 
 def render_triage_tab(
     client: TonoplastClient,
     marts: dict,
-    perspective_mode: str = "TONOPLAST_ACTIVE",
+    perspective_mode: str | None = None,
 ) -> None:
-    """Tab 1: Actionable Shortage-Risk Queue & 1-Click Fast-Resolution Workbench
-
-    dynamically renders authentic views depending on perspective:
-    - TRADITIONAL_ERP: Authentic legacy quarantine log (NO 'Harmonized In-DB' column).
-    - TONOPLAST_ACTIVE: In-DB Harmonized triage workbench with UDF-resolved SKUs and True Net Risk.
-    """
-    is_tonoplast = (perspective_mode == "TONOPLAST_ACTIVE")
+    """Renders Tab 1: Operational Exception Queue, Filtering, Export & Manual Overrides."""
+    del perspective_mode  # Retained only if external callers pass legacy keyword arg
     triage_df: pd.DataFrame = marts["triage_queue"].copy()
 
-    for col_name in [
-        "downtime_burn_rate_inr_hr",
-        "expedited_freight_cost_inr",
-        "mitigation_roi_x",
-        "revenue_at_risk_net_inr",
-        "revenue_at_risk_legacy_inr",
+    for col_name in (
+        "downtime_burn_rate_hr",
+        "expedited_freight_cost",
+        "revenue_at_risk_net",
+        "revenue_at_risk_legacy",
         "true_net_deficit_qty",
         "harmonized_shipped_qty",
         "po_ordered_qty",
         "raw_shipped_qty",
         "min_hours_to_stop_harmonized",
-        "min_hours_to_stop_legacy",
-        "total_stoppage_exposure_inr",
+        "total_stoppage_exposure",
         "sku_confidence",
-    ]:
+    ):
         if col_name in triage_df.columns:
             triage_df[col_name] = pd.to_numeric(triage_df[col_name], errors="coerce").fillna(0.0)
 
-    # Sort triage_df so highest true net risk is first
-    triage_df = triage_df.sort_values(
-        by=["revenue_at_risk_net_inr" if is_tonoplast else "revenue_at_risk_legacy_inr", "min_hours_to_stop_harmonized"],
-        ascending=[False, True],
-    )
-
     if len(triage_df) == 0:
-        st.subheader(
-            "Actionable Shortage-Risk Queue & Fast Triage"
-            if is_tonoplast
-            else "Gate Quarantine Log (Traditional ERP Batch Rejections)"
-        )
-        st.info(
-            "No quarantined inbound ASNs in workspace. Upload `ASN_LINES_RAW` and "
-            "`PURCHASE_ORDER_LINES` in Tab **6. Data Import & SQL**, or load the sample "
-            "demo dataset from the sidebar."
-        )
+        st.subheader("Reconciliation Exception Queue")
+        has_pos = len(client.tables.get("PURCHASE_ORDER_LINES", ())) > 0
+        has_asns = len(client.tables.get("ASN_LINES_RAW", ())) > 0
+
+        if not has_pos and not has_asns:
+            st.markdown(
+                """
+                <div style="background-color: #FFFFFF; border: 1px solid #DDE5DC; border-radius: 10px; padding: 20px 22px; margin-top: 6px;">
+                    <div style="font-size: 1.02rem; font-weight: 700; color: #26332C; margin-bottom: 6px;">
+                        Workspace Ready — No Dispatch Data Loaded
+                    </div>
+                    <div style="font-size: 0.86rem; color: #526158; line-height: 1.55;">
+                        Start by uploading your Purchase Orders, Inventory Counts, and Supplier Dispatches in
+                        <b>Tab 3 (Import &amp; Templates)</b>, or load the sample manufacturing dataset below to inspect
+                        UOM normalization, unmatched PO detection, True ATP, and BOM shortage calculations.
+                    </div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            st.markdown("<div style='margin-top: 12px;'></div>", unsafe_allow_html=True)
+            if st.button("Load Sample Manufacturing Dataset (500 Rows)", type="primary"):
+                client.load_demo_dataset(extra_asns=480)
+                st.rerun()
+        else:
+            st.success("All evaluated supplier dispatches match purchase orders cleanly with zero queued exceptions.")
         return
 
-    stats = summarize_workspace_metrics(marts, client)
-    total_cnt = stats["quarantined_count"]
-    threat_cnt = stats["active_threats_count"]
-    cleared_cnt = stats["cleared_udf_count"]
+    triage_df = triage_df.sort_values(
+        by=["revenue_at_risk_net", "po_matched", "min_hours_to_stop_harmonized"],
+        ascending=[False, True, True],
+    )
 
-    # 1. Actionable Queue Header & Urgency Filter + Reconciliation Pack Export
-    col_t_title, col_t_filter, col_t_export = st.columns([1.35, 1.0, 0.55], vertical_alignment="center")
-    with col_t_title:
-        title_text = (
-            "Actionable Shortage-Risk Queue &amp; Fast Triage"
-            if is_tonoplast
-            else "Gate Quarantine Log (Traditional ERP Batch Rejections)"
-        )
-        sub_text = (
-            "Ranked by plant halt urgency and net revenue threatened over the next 48 hours."
-            if is_tonoplast
-            else f"All {total_cnt} supplier shipment(s) rejected at gate by legacy ETL. Zero stock credited to lines."
-        )
+    stats = summarize_workspace_metrics(marts, client)
+    total_cnt = stats["flagged_count"]
+    action_cnt = stats["action_required_count"]
+    resolved_cnt = stats["auto_resolved_count"]
+
+    col_title, col_filter, col_export = st.columns([1.25, 1.15, 0.55], vertical_alignment="center")
+    with col_title:
         st.markdown(
-            f"""
-            <div style="margin-bottom: 6px;">
-                <span style="font-size: 1.15rem; font-weight: 700; color: {COLOR_TEXT_PRIMARY}; letter-spacing: -0.2px;">{title_text}</span>
-                <div style="font-size: 0.80rem; color: {COLOR_TEXT_SECONDARY}; margin-top: 2px;">
-                    {sub_text}
+            """
+            <div style="margin-bottom: 4px;">
+                <div style="font-size: 1.12rem; font-weight: 700; color: #26332C; letter-spacing: -0.2px;">
+                    Reconciliation Exception Queue
+                </div>
+                <div style="font-size: 0.79rem; color: #68756B; margin-top: 2px;">
+                    Surfaces unmatched POs, SKU/UOM conversions, short shipments, and duplicate notices.
                 </div>
             </div>
             """,
             unsafe_allow_html=True,
         )
 
-    with col_t_filter:
-        if is_tonoplast:
-            opt_all = f"All Quarantined ({total_cnt})"
-            opt_threat = f"🔴 Active Threats ({threat_cnt})"
-            opt_cleared = f"🟢 Cleared ({cleared_cnt})"
-            urgency_filter = st.radio(
-                "Filter Stream:",
-                [opt_all, opt_threat, opt_cleared],
-                horizontal=True,
-                label_visibility="collapsed",
-            )
-            if urgency_filter == opt_threat:
-                filtered_df = triage_df[triage_df["revenue_at_risk_net_inr"] > 0]
-            elif urgency_filter == opt_cleared:
-                filtered_df = triage_df[
-                    triage_df["operational_verdict"].isin(
-                        ["FALSE_STARVATION_CLEARED_BY_UDF", "HARMONIZED_BUFFER_RESTORED"]
-                    )
-                ]
-            else:
-                filtered_df = triage_df
+    with col_filter:
+        opt_all = f"All Flagged ({total_cnt})"
+        opt_action = f"Action Required ({action_cnt})"
+        opt_resolved = f"Auto-Resolved ({resolved_cnt})"
+        selected_filter = st.radio(
+            "Filter Queue",
+            [opt_all, opt_action, opt_resolved],
+            horizontal=True,
+            label_visibility="collapsed",
+        )
+        if selected_filter == opt_action:
+            filtered_df = triage_df[triage_df["operational_verdict"].isin(ACTION_VERDICTS)]
+        elif selected_filter == opt_resolved:
+            filtered_df = triage_df[triage_df["operational_verdict"].isin(RESOLVED_VERDICTS)]
         else:
-            urgency_filter = st.radio(
-                "Filter Stream:",
-                [f"🔴 All Dispatches Rejected ({total_cnt})", f"🔴 Blocked Deliveries ({total_cnt})"],
-                horizontal=True,
-                label_visibility="collapsed",
-            )
             filtered_df = triage_df
 
-    with col_t_export:
+    with col_export:
         st.download_button(
-            "📥 Export Workbook (.xlsx)",
+            "Export (.xlsx)",
             data=client.export_reconciliation_workbook(),
             file_name="tonoplast_reconciliation_pack.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -173,219 +156,210 @@ def render_triage_tab(
         )
 
     if len(filtered_df) == 0:
-        filtered_df = triage_df
+        st.info("No rows match the selected queue filter.")
+        return
 
-    # 1. Prioritized Quarantined Stream Table (Top of Tab 1)
-    queue_label = "PRIORITIZED INBOUND DISPATCH QUEUE" if is_tonoplast else "LEGACY ERP GATE REJECTION LOG (RAW UNHARMONIZED PAYLOADS)"
-    st.markdown(
-        f"""
-        <div style="font-size: 0.70rem; font-weight: 700; color: {COLOR_TEXT_SECONDARY}; letter-spacing: 0.8px; text-transform: uppercase; margin-top: 16px; margin-bottom: 10px;">
-            {queue_label}
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    def _fmt_status(row: pd.Series) -> str:
+        verdict = str(row["operational_verdict"])
+        net_risk = safe_float(row["revenue_at_risk_net"])
+        if verdict == "DUPLICATE_PAYLOAD_SUPPRESSED":
+            return "Duplicate Ignored"
+        if verdict == "UNMATCHED_PO":
+            return "Unmatched PO"
+        if verdict == "SKU_REVIEW_REQUIRED":
+            return "SKU Review"
+        if verdict == "INVALID_OR_MISSING_ETA":
+            return "Missing ETA"
+        if verdict == "CRITICAL_SHORT_SHIPMENT_EXPOSED" or net_risk > 0:
+            return "Line Shortage"
+        if verdict == "SHORT_AGAINST_PO":
+            return "Short vs PO"
+        if verdict == "CLEAN_MATCH":
+            return "Clean Match"
+        return "UOM/SKU Resolved"
 
-    def format_raw_payload(row: pd.Series) -> str:
+    def _fmt_submitted(row: pd.Series) -> str:
         uom = str(row["raw_shipped_uom"])
         qty = safe_float(row["raw_shipped_qty"])
         qty_str = f"{qty:.3f}" if uom == "MT" else f"{qty:,.0f}"
         return f"{row['raw_supplier_sku']} ({qty_str} {uom})"
 
-    def format_legacy_alarm(row: pd.Series) -> str:
-        alarm = safe_float(row["revenue_at_risk_legacy_inr"])
-        return f"REJECTED ({format_currency(alarm)})" if alarm > 0 else "REJECTED AT GATE (Dirty Data)"
+    def _fmt_normalized(row: pd.Series) -> str:
+        qty = safe_float(row["harmonized_shipped_qty"])
+        po_q = safe_float(row.get("po_ordered_qty", 0.0))
+        uom = str(row["canonical_uom"])
+        if po_q > 0:
+            return f"{qty:,.0f} / {po_q:,.0f} {uom}"
+        return f"{qty:,.0f} {uom}"
 
-    if is_tonoplast:
-        # Tonoplast In-DB Harmonized Table (with Harmonized In-DB and True Net Risk)
-        def format_verdict_badge(row: pd.Series) -> str:
-            net_risk = safe_float(row["revenue_at_risk_net_inr"])
-            verdict = row["operational_verdict"]
-            if net_risk > 0:
-                return "🔴 Line Threat"
-            if verdict == "FALSE_STARVATION_CLEARED_BY_UDF":
-                return "🟢 False Alarm Cleared"
-            if verdict == "HARMONIZED_BUFFER_RESTORED":
-                return "🟢 Buffer Restored"
-            return "🟡 Duplicate Suppressed"
+    def _fmt_match_note(row: pd.Series) -> str:
+        raw_anom = str(row.get("anomaly_type", ""))
+        label = EXCEPTION_LABELS.get(raw_anom, raw_anom)
+        method = str(row.get("sku_match_method", ""))
+        return f"{row['resolved_part_num']} ({method})" if row["operational_verdict"] == "UNMATCHED_PO" else label
 
-        def format_harmonized_part(row: pd.Series) -> str:
-            qty = safe_float(row["harmonized_shipped_qty"])
-            return f"{row['resolved_part_num']} ({qty:,.0f} {row['canonical_uom']})"
+    def _fmt_exposure(row: pd.Series) -> str:
+        if str(row["operational_verdict"]) == "DUPLICATE_PAYLOAD_SUPPRESSED":
+            return "Suppressed"
+        return format_currency(row["revenue_at_risk_net"])
 
-        def format_shift_countdown(row: pd.Series) -> str:
-            net = safe_float(row["revenue_at_risk_net_inr"])
-            hrs = safe_float(row.get("min_hours_to_stop_harmonized", 48.0))
-            if net <= 0 or hrs >= 48.0:
-                return "🟢 Safe (>48h)"
-            if hrs <= 8.0:
-                return f"🚨 Shift 1 ({hrs:.1f}h)"
-            if hrs <= 16.0:
-                return f"⚠️ Shift 2 ({hrs:.1f}h)"
-            return f"🟡 Shift 3 ({hrs:.1f}h)"
+    display_df = pd.DataFrame(
+        {
+            "Status": filtered_df.apply(_fmt_status, axis=1),
+            "Dispatch": filtered_df["asn_line_id"],
+            "PO": filtered_df["po_number_ref"],
+            "Supplier": filtered_df["supplier_name"],
+            "Submitted": filtered_df.apply(_fmt_submitted, axis=1),
+            "Conversion": filtered_df.apply(_fmt_match_note, axis=1),
+            "Norm / PO Qty": filtered_df.apply(_fmt_normalized, axis=1),
+            "Exposure": filtered_df.apply(_fmt_exposure, axis=1),
+        }
+    )
+    st.dataframe(
+        display_df,
+        use_container_width=True,
+        hide_index=True,
+        height=345,
+        column_config={
+            "Status": st.column_config.TextColumn(width="small"),
+            "Dispatch": st.column_config.TextColumn(width="small"),
+            "PO": st.column_config.TextColumn(width="small"),
+            "Supplier": st.column_config.TextColumn(width="medium"),
+            "Submitted": st.column_config.TextColumn(width="medium"),
+            "Conversion": st.column_config.TextColumn(width="medium"),
+            "Norm / PO Qty": st.column_config.TextColumn(width="small"),
+            "Exposure": st.column_config.TextColumn(width="small"),
+        },
+    )
 
-        def format_true_net_risk(row: pd.Series) -> str:
-            net = safe_float(row["revenue_at_risk_net_inr"])
-            alarm = safe_float(row["revenue_at_risk_legacy_inr"])
-            if net > 0:
-                return format_currency(net)
-            if alarm > 0:
-                return f"{format_currency(0.0)} (Cleared)"
-            return f"{format_currency(0.0)} (Unblocked)"
+    st.markdown(
+        f"""
+        <div style="font-size: 0.72rem; font-weight: 700; color: {COLOR_TEXT_SECONDARY}; letter-spacing: 0.7px; text-transform: uppercase; margin-top: 18px; margin-bottom: 8px;">
+            Manual Review &amp; Approval
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
-        display_df = pd.DataFrame(
-            {
-                "Verdict": filtered_df.apply(format_verdict_badge, axis=1),
-                "Starvation Horizon": filtered_df.apply(format_shift_countdown, axis=1),
-                "ASN ID": filtered_df["asn_line_id"],
-                "Supplier": filtered_df["supplier_name"],
-                "Raw Payload (Defect)": filtered_df.apply(format_raw_payload, axis=1),
-                "Defect Mode": filtered_df["anomaly_type"].map(DEFECT_LABELS).fillna(filtered_df["anomaly_type"]),
-                "Harmonized In-DB": filtered_df.apply(format_harmonized_part, axis=1),
-                "Target Line": filtered_df["affected_lines"],
-                "Legacy ERP Status": filtered_df.apply(format_legacy_alarm, axis=1),
-                "True Net Risk": filtered_df.apply(format_true_net_risk, axis=1),
-            }
-        )
-    else:
-        # Traditional ERP Table: Authentic Legacy Structure (NO "Harmonized In-DB" column!)
-        display_df = pd.DataFrame(
-            {
-                "Gate Status": ["🔴 REJECTED AT GATE"] * len(filtered_df),
-                "ASN Line ID": filtered_df["asn_line_id"],
-                "Supplier Name": filtered_df["supplier_name"],
-                "Supplier SKU & Qty (Raw)": filtered_df.apply(format_raw_payload, axis=1),
-                "ETL Rejection Cause": filtered_df["anomaly_type"].map(DEFECT_DESCRIPTIONS_LEGACY).fillna(filtered_df["anomaly_type"]),
-                "Affected Assembly Line": filtered_df["affected_lines"],
-                "ERP Line Verdict": ["ZERO STOCK CREDITED (HALT)"] * len(filtered_df),
-                "Revenue Threatened": filtered_df["revenue_at_risk_legacy_inr"].map(format_currency),
-            }
-        )
+    priority_ids = [
+        x
+        for x in filtered_df["asn_line_id"].tolist()
+        if str(filtered_df.loc[filtered_df["asn_line_id"] == x, "operational_verdict"].values[0]) in ACTION_VERDICTS
+        or safe_float(filtered_df.loc[filtered_df["asn_line_id"] == x, "revenue_at_risk_net"].values[0]) > 0
+    ]
+    options = priority_ids if priority_ids else filtered_df["asn_line_id"].tolist()
 
-    st.dataframe(display_df, use_container_width=True, hide_index=True)
+    selected_id = st.selectbox(
+        "Select Dispatch Line:",
+        options=options,
+        format_func=lambda x: (
+            f"{x} | PO: {filtered_df.loc[filtered_df['asn_line_id'] == x, 'po_number_ref'].values[0]} | "
+            f"{filtered_df.loc[filtered_df['asn_line_id'] == x, 'supplier_name'].values[0]} | "
+            f"Exposure: {format_currency(filtered_df.loc[filtered_df['asn_line_id'] == x, 'revenue_at_risk_net'].values[0])}"
+        ),
+        label_visibility="collapsed",
+    )
 
-    # 2. Fast-Resolution Workbench & Cryptographic Audit Ledger (Only available in Tonoplast Guard)
-    if is_tonoplast:
+    sel_row = filtered_df[filtered_df["asn_line_id"] == selected_id].iloc[0]
+    col_a, col_b, col_c = st.columns(3)
+
+    with col_a:
         st.markdown(
             f"""
-            <div style="font-size: 0.70rem; font-weight: 700; color: {COLOR_TEXT_SECONDARY}; letter-spacing: 0.8px; text-transform: uppercase; margin-top: 20px; margin-bottom: 8px;">
-                1-CLICK RESOLUTION WORKBENCH
+            <div class="tonoplast-tile">
+                <div class="tonoplast-tile-title">1. Submitted Dispatch</div>
+                <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Supplier:</span><span class="tonoplast-tile-val">{sel_row['supplier_name']}</span></div>
+                <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Source:</span><span class="tonoplast-tile-val">{sel_row['source_format']}</span></div>
+                <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Submitted SKU:</span><span class="tonoplast-tile-val" style="font-weight: 700;">{sel_row['raw_supplier_sku']}</span></div>
+                <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Submitted Qty:</span><span class="tonoplast-tile-val">{sel_row['raw_shipped_qty']} {sel_row['raw_shipped_uom']}</span></div>
+                <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Reported ETA:</span><span class="tonoplast-tile-val">{sel_row['raw_eta_date'] or 'Missing'}</span></div>
             </div>
             """,
             unsafe_allow_html=True,
         )
 
-        shortage_ids = [
-            x for x in filtered_df["asn_line_id"].tolist()
-            if safe_float(filtered_df.loc[filtered_df['asn_line_id'] == x, 'revenue_at_risk_net_inr'].values[0]) > 0
-        ]
-        options = shortage_ids if shortage_ids else filtered_df["asn_line_id"].tolist()
+    parsed_eta_raw = sel_row.get("harmonized_eta_date")
+    parsed_eta_str = str(parsed_eta_raw)[:10] if pd.notna(parsed_eta_raw) and str(parsed_eta_raw) not in ("None", "NaT", "") else str(date.today())
 
-        selected_id = st.selectbox(
-            "Select Shortage Record to Resolve:",
-            options=options,
-            format_func=lambda x: (
-                f"⚡ {x} | PO: {filtered_df.loc[filtered_df['asn_line_id'] == x, 'po_number_ref'].values[0]} | "
-                f"Supplier: {filtered_df.loc[filtered_df['asn_line_id'] == x, 'supplier_name'].values[0]} | "
-                f"Line: {filtered_df.loc[filtered_df['asn_line_id'] == x, 'affected_lines'].values[0]} | "
-                f"Exposure: {format_currency(filtered_df.loc[filtered_df['asn_line_id'] == x, 'revenue_at_risk_net_inr'].values[0])}"
-            ),
-            label_visibility="collapsed",
+    with col_b:
+        st.markdown(
+            f"""
+            <div class="tonoplast-tile-highlight">
+                <div class="tonoplast-tile-title-green">2. Normalized Result</div>
+                <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Resolved Part:</span><span class="tonoplast-tile-val" style="color: {COLOR_BRAND_PRIMARY}; font-weight: 700;">{sel_row['resolved_part_num']}</span></div>
+                <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Match Method:</span><span class="tonoplast-tile-val">{sel_row['sku_match_method']} ({sel_row['sku_confidence']:.2f})</span></div>
+                <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Normalized Qty:</span><span class="tonoplast-tile-val" style="color: {COLOR_BRAND_PRIMARY}; font-weight: 700;">{sel_row['harmonized_shipped_qty']:,.1f} {sel_row['canonical_uom']}</span></div>
+                <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">PO Ordered Qty:</span><span class="tonoplast-tile-val">{sel_row['po_ordered_qty']:,.0f} {sel_row['canonical_uom']}</span></div>
+                <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Normalized ETA:</span><span class="tonoplast-tile-val">{parsed_eta_str if pd.notna(parsed_eta_raw) and str(parsed_eta_raw) not in ('None', 'NaT', '') else 'Missing / Invalid'}</span></div>
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
 
-        sel_row = filtered_df[filtered_df["asn_line_id"] == selected_id].iloc[0]
+    with col_c:
+        hrs_stop = safe_float(sel_row["min_hours_to_stop_harmonized"])
+        net_exp = safe_float(sel_row["revenue_at_risk_net"])
+        po_matched = bool(sel_row.get("po_matched", True))
+        qty_var = max(0.0, safe_float(sel_row["po_ordered_qty"]) - safe_float(sel_row["harmonized_shipped_qty"]))
+        exp_color = COLOR_DANGER if (net_exp > 0 or not po_matched) else COLOR_BRAND_PRIMARY
+        st.markdown(
+            f"""
+            <div class="tonoplast-tile">
+                <div class="tonoplast-tile-title">3. Order &amp; Production Impact</div>
+                <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">PO Status:</span><span class="tonoplast-tile-val" style="color: {exp_color};">{'Matched Open PO' if po_matched else 'Unmatched PO'}</span></div>
+                <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Affected Lines:</span><span class="tonoplast-tile-val">{sel_row['affected_lines']}</span></div>
+                <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Coverage Window:</span><span class="tonoplast-tile-val">{hrs_stop:.1f} hrs</span></div>
+                <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Qty Shortfall vs PO:</span><span class="tonoplast-tile-val">{qty_var:,.1f} {sel_row['canonical_uom']}</span></div>
+                <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Confirmed Exposure:</span><span class="tonoplast-tile-val" style="color: {exp_color}; font-weight: 700;">{format_currency(net_exp)}</span></div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
-        # 3 Executive Data Tiles
-        col_a, col_b, col_c = st.columns(3)
-        with col_a:
-            st.markdown(
-                f"""
-                <div class="tonoplast-tile">
-                    <div class="tonoplast-tile-title">1. Inbound Raw Dispatch (Anomaly)</div>
-                    <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Supplier:</span><span class="tonoplast-tile-val">{sel_row['supplier_name']} ({sel_row['tier_level']})</span></div>
-                    <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Transport:</span><span class="tonoplast-tile-val">{sel_row['source_format']} • {sel_row['vehicle_lorry_no']}</span></div>
-                    <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Raw SKU String:</span><span class="tonoplast-tile-val" style="color: {COLOR_DANGER}; font-weight: 700;">{sel_row['raw_supplier_sku']}</span></div>
-                    <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Raw Shipped:</span><span class="tonoplast-tile-val">{sel_row['raw_shipped_qty']} {sel_row['raw_shipped_uom']}</span></div>
-                    <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Reported ETA:</span><span class="tonoplast-tile-val">{sel_row['raw_eta_date']} ({sel_row['anomaly_type']})</span></div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
+    st.markdown("<div style='margin-top: 10px;'></div>", unsafe_allow_html=True)
+    ov_df = client.tables.get("ASN_PLANNER_OVERRIDES", pd.DataFrame())
+    already_overridden = len(ov_df) > 0 and str(selected_id) in set(ov_df["asn_line_id"].astype(str))
 
-        with col_b:
-            st.markdown(
-                f"""
-                <div class="tonoplast-tile-highlight">
-                    <div class="tonoplast-tile-title-green">2. In-Database Resolution (DuckDB)</div>
-                    <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Resolved SKU:</span><span class="tonoplast-tile-val" style="color: {COLOR_BRAND_PRIMARY}; font-weight: 700;">{sel_row['resolved_part_num']}</span></div>
-                    <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Match Method:</span><span class="tonoplast-tile-val">{sel_row['sku_match_method']} ({sel_row['sku_confidence']:.2f})</span></div>
-                    <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Normalized Qty:</span><span class="tonoplast-tile-val" style="color: {COLOR_BRAND_PRIMARY}; font-weight: 700;">{sel_row['harmonized_shipped_qty']:,.1f} {sel_row['canonical_uom']}</span></div>
-                    <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">PO Target Qty:</span><span class="tonoplast-tile-val">{sel_row['po_ordered_qty']:,.0f} {sel_row['canonical_uom']}</span></div>
-                    <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Parsed Date:</span><span class="tonoplast-tile-val">{sel_row['harmonized_eta_date']}</span></div>
-                </div>
-                """,
-                unsafe_allow_html=True,
+    b1, b2, b3 = st.columns([1.2, 1.2, 0.8])
+    with b1:
+        if st.button(
+            f"Approve Normalized Qty ({sel_row['harmonized_shipped_qty']:,.0f} {sel_row['canonical_uom']})",
+            use_container_width=True,
+        ):
+            write_ms = client.approve_harmonization_override(
+                asn_line_id=str(sel_row["asn_line_id"]),
+                resolved_part_num=str(sel_row["resolved_part_num"]),
+                normalized_qty=float(sel_row["harmonized_shipped_qty"]),
+                normalized_uom=str(sel_row["canonical_uom"]),
+                normalized_eta_date=parsed_eta_str,
+                action="PLANNER_APPROVED_NORMALIZATION",
             )
+            st.success(f"Approved override for {sel_row['asn_line_id']} ({write_ms:.1f} ms).")
+            st.rerun()
 
-        with col_c:
-            hrs_stop = safe_float(sel_row["min_hours_to_stop_harmonized"])
-            halt_color = COLOR_DANGER if hrs_stop < 24.0 else COLOR_BRAND_PRIMARY
-            shift_tag = "🚨 Shift 1 Critical" if hrs_stop <= 8.0 else ("⚠️ Shift 2 Warning" if hrs_stop <= 16.0 else "🟢 Shift 3+ Safe")
-            roi_disp = f"{sel_row['mitigation_roi_x']:,.0f}x" if sel_row["mitigation_roi_x"] > 0 else "N/A"
-            freight_disp = (
-                format_currency(sel_row["expedited_freight_cost_inr"])
-                if sel_row["expedited_freight_cost_inr"] > 0
-                else format_currency(HOT_SHOT_BENCHMARK_FREIGHT_INR)
+    with b2:
+        target_po_qty = float(sel_row["po_ordered_qty"]) if float(sel_row["po_ordered_qty"]) > 0 else float(sel_row["harmonized_shipped_qty"])
+        if st.button(
+            f"Approve Full PO Coverage ({target_po_qty:,.0f} {sel_row['canonical_uom']})",
+            type="primary",
+            use_container_width=True,
+        ):
+            write_ms = client.approve_harmonization_override(
+                asn_line_id=str(sel_row["asn_line_id"]),
+                resolved_part_num=str(sel_row["resolved_part_num"]),
+                normalized_qty=target_po_qty,
+                normalized_uom=str(sel_row["canonical_uom"]),
+                normalized_eta_date=parsed_eta_str,
+                action="EXPEDITED_SHORTFALL_COVERED",
             )
-            st.markdown(
-                f"""
-                <div class="tonoplast-tile">
-                    <div class="tonoplast-tile-title">3. Line Halt Risk &amp; Freight Trade-Off</div>
-                    <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Assembly Line:</span><span class="tonoplast-tile-val">{sel_row['affected_lines']}</span></div>
-                    <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Starvation Phase:</span><span class="tonoplast-tile-val" style="color: {halt_color}; font-weight: 700;">{shift_tag} ({hrs_stop:.1f}h)</span></div>
-                    <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Plant Downtime Loss:</span><span class="tonoplast-tile-val" style="color: {COLOR_DANGER}; font-weight: 700;">{format_currency(sel_row['total_stoppage_exposure_inr'])}</span></div>
-                    <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Hot-Shot Freight:</span><span class="tonoplast-tile-val">{freight_disp}</span></div>
-                    <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Mitigation ROI:</span><span class="tonoplast-tile-val" style="color: {COLOR_BRAND_PRIMARY}; font-size: 0.88rem; font-weight: 700;">{roi_disp}</span></div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
+            st.success(f"Updated planned receipt quantity to {target_po_qty:,.0f} {sel_row['canonical_uom']} ({write_ms:.1f} ms).")
+            st.rerun()
 
-        # Action Buttons
-        st.markdown("<div style='margin-top: 10px;'></div>", unsafe_allow_html=True)
-        b1, b2 = st.columns(2)
-        with b1:
-            if st.button(
-                f"Approve In-DB Harmonization ({sel_row['harmonized_shipped_qty']:,.0f} {sel_row['canonical_uom']})",
-                use_container_width=True,
-            ):
-                write_ms = client.approve_harmonization_override(
-                    asn_line_id=str(sel_row["asn_line_id"]),
-                    resolved_part_num=str(sel_row["resolved_part_num"]),
-                    normalized_qty=float(sel_row["harmonized_shipped_qty"]),
-                    normalized_uom=str(sel_row["canonical_uom"]),
-                    normalized_eta_date=str(sel_row["harmonized_eta_date"]),
-                    action="PLANNER_APPROVED_UDF",
-                )
-                st.success(f"Committed harmonization override in {write_ms:.2f} ms.")
+    with b3:
+        if already_overridden:
+            if st.button("Revert Override", use_container_width=True):
+                client.revert_planner_override(str(sel_row["asn_line_id"]))
+                st.success(f"Reverted manual override for {sel_row['asn_line_id']}.")
                 st.rerun()
-
-        with b2:
-            full_po_qty = float(sel_row["po_ordered_qty"])
-            btn_roi_label = f" | ROI: {sel_row['mitigation_roi_x']:,.0f}x" if sel_row["mitigation_roi_x"] > 0 else ""
-            if st.button(
-                f"Approve & Cover Shortfall via Hot-Shot (Full PO: {full_po_qty:,.0f} {sel_row['canonical_uom']}{btn_roi_label})",
-                type="primary",
-                use_container_width=True,
-            ):
-                write_ms = client.approve_harmonization_override(
-                    asn_line_id=str(sel_row["asn_line_id"]),
-                    resolved_part_num=str(sel_row["resolved_part_num"]),
-                    normalized_qty=full_po_qty,
-                    normalized_uom=str(sel_row["canonical_uom"]),
-                    normalized_eta_date=str(sel_row["harmonized_eta_date"]),
-                    action="EXPEDITED_SHORTFALL_COVERED",
-                )
-                st.success(f"Authorized emergency shortfall cover and updated ledger in {write_ms:.2f} ms.")
-                st.rerun()
-
+        else:
+            st.button("Revert Override", disabled=True, use_container_width=True)

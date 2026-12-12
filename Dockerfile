@@ -22,6 +22,7 @@ COPY pyproject.toml ./
 COPY src/ ./src/
 RUN pip install --no-cache-dir --no-deps -e .
 COPY assets/ ./assets/
+COPY .streamlit/ ./.streamlit/
 COPY docs/ ./docs/
 COPY scripts/ ./scripts/
 COPY .env.example ./.env

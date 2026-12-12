@@ -14,7 +14,7 @@ Inside [`src/tonoplast/engine/views.sql`](https://github.com/Khprateek/tonoplast
 2. **Joins physical supply + harmonized in-transit ASNs**: Sums pickable stock from `vw_inventory_true_atp` plus open PO deliveries reconciled through `vw_asn_harmonized_lineage`.
 3. **Calculates time-to-starvation & financial exposure**:
    - Compares `hours_to_starvation_legacy` (when malformed ASNs are dropped) against `hours_to_starvation_harmonized` (in-DB reconciled qty + planner overrides).
-   - Evaluates unproduced output value + `plant_idle_cost_inr` across the configured `PLANNING_HORIZON_HOURS` (`48.0h` default) against expedited rescue freight tariffs (`FREIGHT_BASE_INR` to `FREIGHT_MAX_INR`).
+   - Evaluates unproduced output value + `plant_idle_cost` across the configured `TONOPLAST_PLANNING_HORIZON_HOURS` (`48.0h` default), with optional expedite freight tariff parameters (`TONOPLAST_FREIGHT_BASE`, `TONOPLAST_FREIGHT_PER_KG`) defaulting to `0.0` unless configured.
 
 ---
 
@@ -40,6 +40,6 @@ This returns an additive risk-attribution waterfall separating:
 
 ---
 
-## Cryptographic SHA-256 Override Trail
+## Local SHA-256 Override Trail
 
-When a planner approves an in-DB harmonization match or an expedited shortfall cover in **Tab 1** (`POST /api/v1/overrides`), Tonoplast records each action in `AUDIT_LOG_LEDGER` linked by `prev_hash` -> `sha256_hash`. Verify chain integrity anytime via `GET /api/v1/audit` or inspect the `SHA256_Audit_Ledger` tab in `GET /api/v1/export/reconciliation`.
+When a planner approves or reverts a reconciliation override in **Tab 1** (`POST /api/v1/overrides`), Tonoplast records each action in `AUDIT_LOG_LEDGER` linked by `prev_hash` -> `sha256_hash`. Verify chain integrity anytime via **Tab 5 (`5. Audit & SQL`)**, `GET /api/v1/audit`, or inspect the `SHA256_Audit_Ledger` sheet in `GET /api/v1/export/reconciliation`.

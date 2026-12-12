@@ -1,4 +1,4 @@
--- Tonoplast Analytical Views: True ATP, ASN Harmonization, Multi-Level BOM Risk & ROI
+-- Tonoplast Analytical Views: True ATP, ASN Harmonization, Multi-Level BOM Risk & Exposure Summary
 -- Target Schema: tonoplast (DuckDB / Portable Columnar SQL)
 
 -- 1. True Available-to-Promise (ATP) & Phantom Inventory Reconciliation View
@@ -11,14 +11,14 @@ SELECT
     i.part_description,
     i.part_category,
     i.base_uom,
-    i.standard_cost_inr,
+    i.standard_cost,
     i.safety_stock_qty,
     w.erp_system_on_hand_qty,
     w.wms_physical_counted_qty,
     w.allocated_to_prod_qty,
     w.quality_hold_qty,
     GREATEST(0.0, w.erp_system_on_hand_qty - w.wms_physical_counted_qty) AS phantom_inventory_qty,
-    ROUND(GREATEST(0.0, w.erp_system_on_hand_qty - w.wms_physical_counted_qty) * i.standard_cost_inr, 2) AS phantom_inventory_value_inr,
+    ROUND(GREATEST(0.0, w.erp_system_on_hand_qty - w.wms_physical_counted_qty) * i.standard_cost, 2) AS phantom_inventory_value,
     GREATEST(0.0, w.erp_system_on_hand_qty - w.allocated_to_prod_qty) AS erp_apparent_atp_qty,
     GREATEST(0.0, w.wms_physical_counted_qty - w.allocated_to_prod_qty - w.quality_hold_qty) AS true_pickable_atp_qty,
     w.last_cycle_count_ts
@@ -60,6 +60,7 @@ asn_prep AS (
         d.anomaly_type,
         d.ingested_at,
         d.transmission_seq,
+        (po_chk.po_number IS NOT NULL) AS po_exists,
         p.internal_part_num AS po_part_num,
         p.ordered_qty AS po_ordered_qty,
         p.ordered_uom AS po_ordered_uom,
@@ -68,6 +69,11 @@ asn_prep AS (
         s.default_date_format,
         MIN(xref.internal_part_num) AS catalog_part_num
     FROM deduplicated_asn d
+    LEFT JOIN (
+        SELECT DISTINCT po_number
+        FROM tonoplast.PURCHASE_ORDER_LINES
+    ) po_chk
+        ON d.po_number_ref = po_chk.po_number
     LEFT JOIN tonoplast.PURCHASE_ORDER_LINES p
         ON d.po_number_ref = p.po_number
        AND COALESCE(d.po_line_number_ref, 1) = p.line_number
@@ -82,7 +88,7 @@ asn_prep AS (
         d.raw_supplier_sku, d.raw_shipped_qty, d.raw_shipped_uom, d.raw_shipment_date,
         d.raw_eta_date, d.carrier_name, d.vehicle_lorry_no, d.source_format,
         d.legacy_etl_status, d.anomaly_type, d.ingested_at, d.transmission_seq,
-        p.internal_part_num, p.ordered_qty, p.ordered_uom,
+        po_chk.po_number, p.internal_part_num, p.ordered_qty, p.ordered_uom,
         s.supplier_name, s.tier_level, s.default_date_format
 ),
 sku_fast_path AS (
@@ -104,6 +110,7 @@ sku_fast_path AS (
         a.anomaly_type,
         a.ingested_at,
         a.transmission_seq,
+        a.po_exists,
         a.po_part_num,
         a.po_ordered_qty,
         a.po_ordered_uom,
@@ -166,6 +173,7 @@ sku_udf_resolved AS (
         u.anomaly_type,
         u.ingested_at,
         u.transmission_seq,
+        u.po_exists,
         u.po_part_num,
         u.po_ordered_qty,
         u.po_ordered_uom,
@@ -186,9 +194,10 @@ SELECT
     sr.asn_line_id,
     sr.asn_number,
     sr.supplier_id,
-    sr.supplier_name,
+    COALESCE(sr.supplier_name, sr.supplier_id) AS supplier_name,
     sr.tier_level,
     sr.po_number_ref,
+    sr.po_exists,
     COALESCE(ov.resolved_part_num, sr.resolved_part_num) AS internal_part_num,
     sr.raw_supplier_sku,
     CASE WHEN ov.resolved_part_num IS NOT NULL THEN 'PLANNER_VERIFIED' ELSE sr.sku_match_method END AS sku_match_method,
@@ -199,37 +208,39 @@ SELECT
     sr.default_date_format,
     sr.raw_shipped_qty,
     sr.raw_shipped_uom,
-    COALESCE(im.base_uom, sr.po_ordered_uom, 'EA') AS canonical_uom,
+    COALESCE(im.base_uom, sr.po_ordered_uom, sr.raw_shipped_uom, 'EA') AS canonical_uom,
     CASE
         WHEN sr.transmission_seq > 1 THEN 0.0
         WHEN ov.normalized_qty IS NOT NULL THEN ov.normalized_qty
         ELSE udf_normalize_uom(
             sr.raw_shipped_qty,
             sr.raw_shipped_uom,
-            COALESCE(im.base_uom, sr.po_ordered_uom, 'EA'),
+            COALESCE(im.base_uom, sr.po_ordered_uom, sr.raw_shipped_uom, 'EA'),
             COALESCE(im.standard_pack_size_ea, 1.0),
             COALESCE(im.unit_weight_kg, 1.0)
         )
     END AS harmonized_shipped_qty,
     CASE
-        WHEN sr.legacy_etl_status = 'ACCEPTED' AND sr.transmission_seq = 1 THEN sr.raw_shipped_qty
+        WHEN sr.legacy_etl_status IN ('ACCEPTED', 'PENDING_RECON') AND sr.transmission_seq = 1 THEN sr.raw_shipped_qty
         ELSE 0.0
     END AS legacy_visible_qty,
     sr.raw_shipment_date,
     sr.raw_eta_date,
     COALESCE(
         ov.normalized_eta_date,
-        udf_parse_asn_date(sr.raw_eta_date, COALESCE(sr.default_date_format, 'DD/MM/YYYY'))
+        udf_parse_asn_date(sr.raw_eta_date, COALESCE(sr.default_date_format, 'YYYY-MM-DD'))
     ) AS harmonized_eta_date,
     sr.carrier_name,
     sr.vehicle_lorry_no,
     sr.source_format,
     sr.legacy_etl_status,
     CASE
+        WHEN sr.legacy_etl_status = 'HISTORICAL_ARCHIVE' THEN 'HISTORICAL_ARCHIVE'
         WHEN sr.transmission_seq > 1 THEN 'DUPLICATE_SUPPRESSED'
         WHEN ov.resolution_action IS NOT NULL THEN ov.resolution_action
+        WHEN NOT sr.po_exists THEN 'UNMATCHED_PO'
         WHEN sr.legacy_etl_status = 'ACCEPTED' THEN 'CLEAN_INGESTED'
-        ELSE 'UDF_HARMONIZED_PENDING_APPROVAL'
+        ELSE 'RECONCILED_PENDING_REVIEW'
     END AS harmonization_state,
     sr.anomaly_type,
     sr.ingested_at
@@ -253,11 +264,9 @@ domain_policy AS (
     SELECT
         COALESCE(MAX(CASE WHEN policy_key = 'PLANNING_HORIZON_HOURS' THEN policy_value END), 48.0) AS planning_horizon_hours,
         COALESCE(MAX(CASE WHEN policy_key = 'EBITDA_MARGIN_RATIO' THEN policy_value END), 0.15) AS ebitda_margin_ratio,
-        COALESCE(MAX(CASE WHEN policy_key = 'HOT_SHOT_BENCHMARK_FREIGHT_INR' THEN policy_value END), 45000.0) AS hot_shot_freight_inr,
-        COALESCE(MAX(CASE WHEN policy_key = 'FREIGHT_BASE_INR' THEN policy_value END), 25000.0) AS freight_base_inr,
-        COALESCE(MAX(CASE WHEN policy_key = 'FREIGHT_MAX_INR' THEN policy_value END), 75000.0) AS freight_max_inr,
-        COALESCE(MAX(CASE WHEN policy_key = 'FREIGHT_WEIGHT_TARIFF_INR_PER_KG' THEN policy_value END), 4.5) AS freight_weight_tariff,
-        COALESCE(MAX(CASE WHEN policy_key = 'AVOIDED_PANIC_FREIGHT_INR' THEN policy_value END), 135000.0) AS avoided_panic_freight_inr,
+        COALESCE(MAX(CASE WHEN policy_key = 'FREIGHT_BASE' THEN policy_value END), 0.0) AS freight_base,
+        COALESCE(MAX(CASE WHEN policy_key = 'FREIGHT_MAX' THEN policy_value END), 0.0) AS freight_max,
+        COALESCE(MAX(CASE WHEN policy_key = 'FREIGHT_WEIGHT_TARIFF_PER_KG' THEN policy_value END), 0.0) AS freight_weight_tariff,
         COALESCE(MAX(CASE WHEN policy_key = 'TRANSIT_DELAY_DAILY_DECAY' THEN policy_value END), 0.18) AS transit_decay_rate
     FROM tonoplast.POLICY_PARAMETERS
 ),
@@ -299,7 +308,7 @@ inv_by_part AS (
         SUM(true_pickable_atp_qty) AS true_pickable_atp_qty,
         SUM(quality_hold_qty) AS quality_hold_qty,
         SUM(phantom_inventory_qty) AS phantom_inventory_qty,
-        SUM(phantom_inventory_value_inr) AS phantom_inventory_value_inr
+        SUM(phantom_inventory_value) AS phantom_inventory_value
     FROM tonoplast.vw_inventory_true_atp
     GROUP BY internal_part_num
 ),
@@ -312,6 +321,7 @@ asn_line_agg AS (
         SUM(harmonized_shipped_qty) AS harmonized_inbound_qty,
         COUNT(asn_line_id) AS asn_shipment_count
     FROM tonoplast.vw_asn_harmonized_lineage
+    WHERE po_exists = TRUE
     GROUP BY
         po_number_ref,
         resolved_part_num,
@@ -359,16 +369,16 @@ base_bom AS (
         ps.assembly_line_name,
         ps.parent_part_num,
         ROUND(ps.planned_output_units * sp.sim_demand_surge_multiplier, 0) AS planned_output_units,
-        ps.finished_unit_value_inr,
-        ps.downtime_burn_rate_inr_hr,
+        ps.finished_unit_value,
+        ps.downtime_burn_rate_hr,
         b.component_part_num,
         b.component_part_num AS internal_part_num,
         im.part_description AS part_description,
         im.part_description AS component_description,
-        COALESCE(inv.phantom_inventory_value_inr, 0.0) AS phantom_inventory_value_inr,
+        COALESCE(inv.phantom_inventory_value, 0.0) AS phantom_inventory_value,
         im.base_uom,
         im.unit_weight_kg,
-        im.standard_cost_inr,
+        im.standard_cost,
         b.assembly_station_code,
         b.bom_depth AS bom_level,
         b.effective_qty_per_assembly AS qty_per_assembly,
@@ -434,54 +444,52 @@ core AS (
         ROUND(LEAST(dp.planning_horizon_hours, COALESCE(bb.harmonized_total_available_qty / NULLIF(bb.hourly_burn_qty, 0), dp.planning_horizon_hours)), 1) AS hours_to_starvation_harmonized,
         LEAST(bb.planned_output_units, CEIL(ROUND(GREATEST(0.0, bb.gross_required_qty - bb.legacy_total_available_qty), 2) / NULLIF(bb.qty_per_assembly, 0))) AS starved_parent_units_legacy,
         LEAST(bb.planned_output_units, CEIL(ROUND(GREATEST(0.0, bb.gross_required_qty - bb.harmonized_total_available_qty), 2) / NULLIF(bb.qty_per_assembly, 0))) AS starved_parent_units_net,
-        ROUND(LEAST(bb.planned_output_units, CEIL(ROUND(GREATEST(0.0, bb.gross_required_qty - bb.legacy_total_available_qty), 2) / NULLIF(bb.qty_per_assembly, 0))) * bb.finished_unit_value_inr, 2) AS revenue_at_risk_legacy_inr,
-        ROUND(LEAST(bb.planned_output_units, CEIL(ROUND(GREATEST(0.0, bb.gross_required_qty - bb.harmonized_total_available_qty), 2) / NULLIF(bb.qty_per_assembly, 0))) * bb.finished_unit_value_inr, 2) AS revenue_at_risk_net_inr,
+        ROUND(LEAST(bb.planned_output_units, CEIL(ROUND(GREATEST(0.0, bb.gross_required_qty - bb.legacy_total_available_qty), 2) / NULLIF(bb.qty_per_assembly, 0))) * bb.finished_unit_value, 2) AS revenue_at_risk_legacy,
+        ROUND(LEAST(bb.planned_output_units, CEIL(ROUND(GREATEST(0.0, bb.gross_required_qty - bb.harmonized_total_available_qty), 2) / NULLIF(bb.qty_per_assembly, 0))) * bb.finished_unit_value, 2) AS revenue_at_risk_net,
         ROUND(GREATEST(0.0, dp.planning_horizon_hours - ROUND(LEAST(dp.planning_horizon_hours, COALESCE(bb.harmonized_total_available_qty / NULLIF(bb.hourly_burn_qty, 0), dp.planning_horizon_hours)), 1)), 1) AS downtime_hours_net,
-        ROUND(ROUND(GREATEST(0.0, dp.planning_horizon_hours - ROUND(LEAST(dp.planning_horizon_hours, COALESCE(bb.harmonized_total_available_qty / NULLIF(bb.hourly_burn_qty, 0), dp.planning_horizon_hours)), 1)), 1) * bb.downtime_burn_rate_inr_hr, 2) AS plant_idle_cost_inr,
+        ROUND(ROUND(GREATEST(0.0, dp.planning_horizon_hours - ROUND(LEAST(dp.planning_horizon_hours, COALESCE(bb.harmonized_total_available_qty / NULLIF(bb.hourly_burn_qty, 0), dp.planning_horizon_hours)), 1)), 1) * bb.downtime_burn_rate_hr, 2) AS plant_idle_cost,
         CASE
-            WHEN ROUND(GREATEST(0.0, bb.gross_required_qty - bb.harmonized_total_available_qty), 2) > 0
-            THEN ROUND(LEAST(dp.freight_max_inr, GREATEST(dp.freight_base_inr, dp.freight_base_inr + ROUND(GREATEST(0.0, bb.gross_required_qty - bb.harmonized_total_available_qty), 2) * bb.unit_weight_kg * dp.freight_weight_tariff)), 2)
+            WHEN (dp.freight_base > 0 OR dp.freight_weight_tariff > 0)
+             AND ROUND(GREATEST(0.0, bb.gross_required_qty - bb.harmonized_total_available_qty), 2) > 0
+            THEN ROUND(
+                CASE
+                    WHEN dp.freight_max > 0
+                    THEN LEAST(dp.freight_max, GREATEST(dp.freight_base, dp.freight_base + ROUND(GREATEST(0.0, bb.gross_required_qty - bb.harmonized_total_available_qty), 2) * bb.unit_weight_kg * dp.freight_weight_tariff))
+                    ELSE dp.freight_base + ROUND(GREATEST(0.0, bb.gross_required_qty - bb.harmonized_total_available_qty), 2) * bb.unit_weight_kg * dp.freight_weight_tariff
+                END,
+                2
+            )
             ELSE 0.0
-        END AS expedited_freight_cost_inr
+        END AS expedited_freight_cost
     FROM base_bom bb
     CROSS JOIN domain_policy dp
 )
 SELECT
     core.*,
-    ROUND(core.revenue_at_risk_net_inr + core.plant_idle_cost_inr, 2) AS total_stoppage_exposure_inr,
-    CASE
-        WHEN core.expedited_freight_cost_inr > 0
-        THEN ROUND((core.plant_idle_cost_inr - core.expedited_freight_cost_inr) / core.expedited_freight_cost_inr, 1)
-        ELSE 0.0
-    END AS mitigation_roi_ratio
+    ROUND(core.revenue_at_risk_net + core.plant_idle_cost, 2) AS total_stoppage_exposure
 FROM core;
 
--- 4. Financial ROI & Plant Downtime Loss Summary View
-CREATE OR REPLACE VIEW tonoplast.vw_financial_roi_summary AS
+-- 4. Operational Exposure & Plant Downtime Summary View
+CREATE OR REPLACE VIEW tonoplast.vw_exposure_summary AS
 WITH domain_policy AS (
     SELECT
-        COALESCE(MAX(CASE WHEN policy_key = 'EBITDA_MARGIN_RATIO' THEN policy_value END), 0.15) AS ebitda_margin_ratio,
-        COALESCE(MAX(CASE WHEN policy_key = 'HOT_SHOT_BENCHMARK_FREIGHT_INR' THEN policy_value END), 45000.0) AS hot_shot_freight_inr,
-        COALESCE(MAX(CASE WHEN policy_key = 'AVOIDED_PANIC_FREIGHT_INR' THEN policy_value END), 135000.0) AS avoided_panic_freight_inr
+        COALESCE(MAX(CASE WHEN policy_key = 'EBITDA_MARGIN_RATIO' THEN policy_value END), 0.15) AS ebitda_margin_ratio
     FROM tonoplast.POLICY_PARAMETERS
 )
 SELECT
-    COALESCE(SUM(revenue_at_risk_legacy_inr), 0.0) AS legacy_pipeline_risk_inr,
-    COALESCE(SUM(revenue_at_risk_net_inr), 0.0) AS net_starvation_risk_inr,
-    COALESCE(SUM(revenue_at_risk_legacy_inr) - SUM(revenue_at_risk_net_inr), 0.0) AS false_alarm_value_cleared_inr,
-    COALESCE(SUM(plant_idle_cost_inr), 0.0) AS plant_idle_overhead_at_risk_inr,
-    ROUND(COALESCE(SUM(revenue_at_risk_net_inr), 0.0) * dp.ebitda_margin_ratio, 2) AS contribution_margin_at_risk_inr,
-    ROUND(COALESCE(SUM(plant_idle_cost_inr), 0.0) + (COALESCE(SUM(revenue_at_risk_net_inr), 0.0) * dp.ebitda_margin_ratio), 2) AS unrecoverable_stoppage_exposure_inr,
-    COALESCE(SUM(revenue_at_risk_net_inr), 0.0) + COALESCE(SUM(plant_idle_cost_inr), 0.0) AS total_plant_loss_exposure_inr,
-    COALESCE(SUM(expedited_freight_cost_inr), 0.0) AS total_mitigation_cost_inr,
-    ROUND((COALESCE(SUM(plant_idle_cost_inr), 0.0) - dp.hot_shot_freight_inr) / NULLIF(dp.hot_shot_freight_inr, 0), 1) AS headline_mitigation_roi_x,
-    COALESCE(ROUND((SUM(plant_idle_cost_inr) - SUM(expedited_freight_cost_inr)) / NULLIF(SUM(expedited_freight_cost_inr), 0), 1), 0.0) AS all_lines_mitigation_roi_x,
-    dp.avoided_panic_freight_inr AS panic_freight_avoided_inr
+    COALESCE(SUM(revenue_at_risk_legacy), 0.0) AS unreconciled_exposure,
+    COALESCE(SUM(revenue_at_risk_net), 0.0) AS net_exposure,
+    GREATEST(0.0, COALESCE(SUM(revenue_at_risk_legacy) - SUM(revenue_at_risk_net), 0.0)) AS false_alarm_value_cleared,
+    COALESCE(SUM(plant_idle_cost), 0.0) AS plant_idle_cost,
+    ROUND(COALESCE(SUM(revenue_at_risk_net), 0.0) * dp.ebitda_margin_ratio, 2) AS contribution_margin_at_risk,
+    ROUND(COALESCE(SUM(plant_idle_cost), 0.0) + (COALESCE(SUM(revenue_at_risk_net), 0.0) * dp.ebitda_margin_ratio), 2) AS unrecoverable_stoppage_exposure,
+    COALESCE(SUM(revenue_at_risk_net), 0.0) + COALESCE(SUM(plant_idle_cost), 0.0) AS total_stoppage_exposure,
+    COALESCE(SUM(expedited_freight_cost), 0.0) AS estimated_expedite_cost
 FROM tonoplast.vw_bom_line_starvation_risk
 CROSS JOIN domain_policy dp
-GROUP BY dp.ebitda_margin_ratio, dp.hot_shot_freight_inr, dp.avoided_panic_freight_inr;
+GROUP BY dp.ebitda_margin_ratio;
 
--- 5. Actionable Quarantine Triage Queue View ranked by Blast Radius
+-- 5. Actionable Reconciliation Queue View (Left Joins POs so Unmatched POs surface cleanly)
 CREATE OR REPLACE VIEW tonoplast.vw_triage_dispatch_queue AS
 WITH comp_blast AS (
     SELECT
@@ -493,57 +501,73 @@ WITH comp_blast AS (
         MIN(po_ordered_qty) AS po_ordered_qty,
         MIN(hours_to_starvation_legacy) AS min_hours_to_stop_legacy,
         MIN(hours_to_starvation_harmonized) AS min_hours_to_stop_harmonized,
-        SUM(revenue_at_risk_legacy_inr) AS revenue_at_risk_legacy_inr,
-        SUM(revenue_at_risk_net_inr) AS revenue_at_risk_net_inr,
+        SUM(revenue_at_risk_legacy) AS revenue_at_risk_legacy,
+        SUM(revenue_at_risk_net) AS revenue_at_risk_net,
         SUM(true_net_deficit_qty) AS true_net_deficit_qty,
-        MAX(downtime_burn_rate_inr_hr) AS downtime_burn_rate_inr_hr,
-        SUM(plant_idle_cost_inr) AS plant_idle_cost_inr,
-        SUM(total_stoppage_exposure_inr) AS total_stoppage_exposure_inr,
-        SUM(expedited_freight_cost_inr) AS expedited_freight_cost_inr
+        MAX(downtime_burn_rate_hr) AS downtime_burn_rate_hr,
+        SUM(plant_idle_cost) AS plant_idle_cost,
+        SUM(total_stoppage_exposure) AS total_stoppage_exposure,
+        SUM(expedited_freight_cost) AS expedited_freight_cost
     FROM tonoplast.vw_bom_line_starvation_risk
     GROUP BY component_part_num
+),
+po_rollup AS (
+    SELECT
+        po_number,
+        SUM(ordered_qty) AS po_total_ordered_qty
+    FROM tonoplast.PURCHASE_ORDER_LINES
+    GROUP BY po_number
 ),
 triage_base AS (
     SELECT
         a.*,
-        COALESCE(cb.affected_lines, 'BUFFER_REPLENISHMENT') AS affected_lines,
+        (po.po_number IS NOT NULL) AS po_matched,
+        COALESCE(
+            cb.affected_lines,
+            CASE WHEN po.po_number IS NULL THEN 'UNMATCHED_PO' ELSE 'BUFFER_REPLENISHMENT' END
+        ) AS affected_lines,
         COALESCE(cb.gross_required_qty, 0.0) AS gross_required_qty,
         COALESCE(cb.true_pickable_atp_qty, 0.0) AS true_pickable_atp_qty,
         COALESCE(cb.phantom_inventory_qty, 0.0) AS phantom_inventory_qty,
-        COALESCE(cb.po_ordered_qty, 0.0) AS po_ordered_qty,
+        COALESCE(cb.po_ordered_qty, po.po_total_ordered_qty, 0.0) AS po_ordered_qty,
         COALESCE(cb.min_hours_to_stop_legacy, 48.0) AS min_hours_to_stop_legacy,
         COALESCE(cb.min_hours_to_stop_harmonized, 48.0) AS min_hours_to_stop_harmonized,
-        COALESCE(cb.revenue_at_risk_legacy_inr, 0.0) AS revenue_at_risk_legacy_inr,
-        COALESCE(cb.revenue_at_risk_net_inr, 0.0) AS revenue_at_risk_net_inr,
-        COALESCE(cb.true_net_deficit_qty, 0.0) AS true_net_deficit_qty,
-        COALESCE(cb.downtime_burn_rate_inr_hr, 0.0) AS downtime_burn_rate_inr_hr,
-        COALESCE(cb.plant_idle_cost_inr, 0.0) AS plant_idle_cost_inr,
-        COALESCE(cb.total_stoppage_exposure_inr, 0.0) AS total_stoppage_exposure_inr,
-        COALESCE(cb.expedited_freight_cost_inr, 0.0) AS expedited_freight_cost_inr
+        CASE WHEN a.transmission_seq > 1 THEN 0.0 ELSE COALESCE(cb.revenue_at_risk_legacy, 0.0) END AS revenue_at_risk_legacy,
+        CASE WHEN a.transmission_seq > 1 THEN 0.0 ELSE COALESCE(cb.revenue_at_risk_net, 0.0) END AS revenue_at_risk_net,
+        CASE WHEN a.transmission_seq > 1 THEN 0.0 ELSE COALESCE(cb.true_net_deficit_qty, 0.0) END AS true_net_deficit_qty,
+        COALESCE(cb.downtime_burn_rate_hr, 0.0) AS downtime_burn_rate_hr,
+        CASE WHEN a.transmission_seq > 1 THEN 0.0 ELSE COALESCE(cb.plant_idle_cost, 0.0) END AS plant_idle_cost,
+        CASE WHEN a.transmission_seq > 1 THEN 0.0 ELSE COALESCE(cb.total_stoppage_exposure, 0.0) END AS total_stoppage_exposure,
+        CASE WHEN a.transmission_seq > 1 THEN 0.0 ELSE COALESCE(cb.expedited_freight_cost, 0.0) END AS expedited_freight_cost
     FROM tonoplast.vw_asn_harmonized_lineage a
-    JOIN (SELECT DISTINCT po_number FROM tonoplast.PURCHASE_ORDER_LINES) po
+    LEFT JOIN po_rollup po
         ON a.po_number_ref = po.po_number
     LEFT JOIN comp_blast cb
         ON a.resolved_part_num = cb.resolved_part_num
-    WHERE a.legacy_etl_status = 'QUARANTINED'
+    WHERE COALESCE(a.legacy_etl_status, '') != 'HISTORICAL_ARCHIVE'
+      AND (
+          a.legacy_etl_status IN ('QUARANTINED', 'PENDING_RECON')
+          OR po.po_number IS NULL
+          OR a.sku_match_method IN ('UNRESOLVED', 'REVISION_MISMATCH_SUSPECTED', 'NUMERIC_TRANSPOSITION_SUSPECTED', 'FUZZY_MATCH_REVIEW_BAND')
+          OR a.harmonized_eta_date IS NULL
+          OR a.transmission_seq > 1
+      )
 )
 SELECT
     tb.*,
     CASE
         WHEN tb.transmission_seq > 1 THEN 'DUPLICATE_PAYLOAD_SUPPRESSED'
+        WHEN NOT tb.po_matched THEN 'UNMATCHED_PO'
+        WHEN tb.sku_match_method IN ('UNRESOLVED', 'REVISION_MISMATCH_SUSPECTED', 'NUMERIC_TRANSPOSITION_SUSPECTED') THEN 'SKU_REVIEW_REQUIRED'
+        WHEN tb.harmonized_eta_date IS NULL THEN 'INVALID_OR_MISSING_ETA'
         WHEN tb.true_net_deficit_qty > 0 THEN 'CRITICAL_SHORT_SHIPMENT_EXPOSED'
-        WHEN tb.revenue_at_risk_legacy_inr > 0 AND tb.true_net_deficit_qty = 0 THEN 'FALSE_STARVATION_CLEARED_BY_UDF'
+        WHEN tb.revenue_at_risk_legacy > 0 AND tb.true_net_deficit_qty = 0 THEN 'FALSE_STARVATION_CLEARED_BY_UDF'
+        WHEN COALESCE(tb.po_ordered_qty, 0.0) > 0 AND tb.harmonized_shipped_qty < tb.po_ordered_qty THEN 'SHORT_AGAINST_PO'
+        WHEN tb.legacy_etl_status = 'PENDING_RECON'
+         AND tb.sku_match_method = 'EXACT_MATCH'
+         AND UPPER(TRIM(tb.raw_shipped_uom)) = UPPER(TRIM(tb.canonical_uom))
+        THEN 'CLEAN_MATCH'
         ELSE 'HARMONIZED_BUFFER_RESTORED'
-    END AS operational_verdict,
-    CASE
-        WHEN tb.expedited_freight_cost_inr > 0 AND tb.plant_idle_cost_inr > 0
-        THEN ROUND((tb.plant_idle_cost_inr - tb.expedited_freight_cost_inr) / tb.expedited_freight_cost_inr, 1)
-        ELSE 0.0
-    END AS mitigation_roi_x,
-    CASE
-        WHEN tb.revenue_at_risk_legacy_inr > 0 AND tb.true_net_deficit_qty = 0 AND tb.transmission_seq = 1
-        THEN 45000.0
-        ELSE 0.0
-    END AS avoided_panic_freight_inr
+    END AS operational_verdict
 FROM triage_base tb
-ORDER BY tb.revenue_at_risk_legacy_inr DESC, tb.true_net_deficit_qty DESC;
+ORDER BY tb.revenue_at_risk_net DESC, tb.po_matched ASC, tb.revenue_at_risk_legacy DESC, tb.true_net_deficit_qty DESC;

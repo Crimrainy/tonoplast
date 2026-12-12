@@ -24,7 +24,7 @@ CREATE OR REPLACE TABLE tonoplast.ITEM_MASTER (
     base_uom                  VARCHAR NOT NULL,
     standard_pack_size_ea     DOUBLE NOT NULL,
     unit_weight_kg            DOUBLE NOT NULL,
-    standard_cost_inr         DOUBLE NOT NULL,
+    standard_cost             DOUBLE NOT NULL,
     safety_stock_qty          DOUBLE NOT NULL,
     planned_lead_time_days    DOUBLE NOT NULL,
     criticality_class         VARCHAR NOT NULL
@@ -50,9 +50,9 @@ CREATE OR REPLACE TABLE tonoplast.PURCHASE_ORDER_LINES (
     internal_part_num         VARCHAR NOT NULL,
     ordered_qty               DOUBLE NOT NULL,
     ordered_uom               VARCHAR NOT NULL,
-    unit_price_inr            DOUBLE NOT NULL,
-    order_date                DATE NOT NULL,
-    promised_delivery_date    DATE NOT NULL,
+    unit_price                DOUBLE NOT NULL,
+    order_date                DATE,
+    promised_delivery_date    DATE,
     po_line_status            VARCHAR NOT NULL
 );
 
@@ -98,8 +98,8 @@ CREATE OR REPLACE TABLE tonoplast.PRODUCTION_SCHEDULES (
     scheduled_start_ts        TIMESTAMP NOT NULL,
     scheduled_end_ts          TIMESTAMP NOT NULL,
     planned_output_units      DOUBLE NOT NULL,
-    finished_unit_value_inr   DOUBLE NOT NULL,
-    downtime_burn_rate_inr_hr DOUBLE NOT NULL,
+    finished_unit_value       DOUBLE NOT NULL,
+    downtime_burn_rate_hr     DOUBLE NOT NULL,
     schedule_status           VARCHAR NOT NULL
 );
 

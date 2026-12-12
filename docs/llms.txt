@@ -11,10 +11,10 @@ Tonoplast Community (MIT License) embeds DuckDB columnar SQL, Python harmonizati
 - **Analytical SQL Views (`src/tonoplast/engine/views.sql`)**:
   - `vw_inventory_true_atp`: Computes `ATP = max(0, Q_wms - Q_allocated - Q_hold)` and isolates phantom book stock.
   - `vw_asn_harmonized_lineage`: Deduplicates retransmissions and resolves raw ASN lines against POs and overrides.
-  - `vw_bom_line_starvation_risk`: Evaluates recursive multi-level BOM explosions (`WITH RECURSIVE`), hours to line starvation, and downtime vs. expedited freight breakeven.
-  - `vw_financial_roi_summary`: Summarizes avoided false alarms, stoppage exposure, and mitigation ROI.
-  - `vw_triage_dispatch_queue`: Ranks quarantined ASNs by operational blast radius.
-- **Exports & Auditability (`src/tonoplast/engine/client.py`)**: Exports a 5-sheet `.xlsx` Reconciliation Pack (`Executive_Summary`, `ASN_Reconciliation`, `True_ATP_&_Phantom_Stock`, `BOM_Starvation_Risks`, `SHA256_Audit_Ledger`) backed by a cryptographic SHA-256 override chain.
+  - `vw_bom_line_starvation_risk`: Evaluates recursive multi-level BOM explosions (`WITH RECURSIVE`), coverage hours, and shortage exposure.
+  - `vw_exposure_summary`: Summarizes unreconciled vs confirmed net shortage exposure and downtime burn in active workspace currency.
+  - `vw_triage_dispatch_queue`: Surfaces unmatched POs, SKU/UOM normalization results, short shipments, missing ETA dates, and duplicates.
+- **Exports & Auditability (`src/tonoplast/engine/client.py`)**: Exports a 5-sheet `.xlsx` Reconciliation Pack (`Executive_Summary`, `ASN_Reconciliation`, `True_ATP_&_Phantom_Stock`, `BOM_Starvation_Risks`, `SHA256_Audit_Ledger`) backed by a sequential local SHA-256 override log.
 - **Open Core Extensions (`src/tonoplast/engine/plugins.py`)**: Defines `ConnectorPlugin`, `AuthProvider`, `NotificationSink`, `TenantContext`, and `PluginRegistry` (`tonoplast.plugins` entry points).
 
 ## Install & Run

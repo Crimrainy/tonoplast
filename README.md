@@ -28,13 +28,13 @@ Mid-size and enterprise manufacturers rely on sub-tier suppliers whose advance s
 
 ## Live Preview: Operational Cockpit & Audit Export
 
-### 1. Inbound Triage Cockpit (`http://localhost:8501`)
-Real-time **Tonoplast Guard** mode neutralizing supplier SKU/UOM quarantine false alarms while ranking true net BOM starvation exposure and phantom inventory across active production lines:
+### 1. Reconciliation Queue (`http://localhost:8501`)
+Surfaces unmatched POs, supplier SKU/UOM conversions, short shipments, and duplicate notices alongside physical True ATP stock and production shortage exposure:
 
-![Tonoplast Operational Cockpit Tab 1 Inbound Triage](assets/screenshots/cockpit-triage.png)
+![Tonoplast Operational Reconciliation Queue](assets/screenshots/cockpit-triage.png)
 
 ### 2. Exported 5-Sheet Excel Reconciliation Pack (`tonoplast_reconciliation_pack.xlsx`)
-One-click workbook export (`GET /api/v1/export/reconciliation`) containing `Executive_Summary`, `ASN_Reconciliation`, `True_ATP_&_Phantom_Stock`, `BOM_Starvation_Risks`, and `SHA256_Audit_Ledger`:
+One-click currency-neutral workbook export (`GET /api/v1/export/reconciliation`) containing `Executive_Summary`, `ASN_Reconciliation`, `True_ATP_&_Phantom_Stock`, `BOM_Starvation_Risks`, and `SHA256_Audit_Ledger`:
 
 ![Tonoplast Exported 5-Sheet Excel Reconciliation Pack](assets/screenshots/reconciliation-workbook.png)
 
@@ -42,7 +42,7 @@ One-click workbook export (`GET /api/v1/export/reconciliation`) containing `Exec
 
 ## Quickstart (Docker or Local Python)
 
-### Option A: Local Docker Deployment (Cockpit UI + REST API)
+### Option A: Local Docker Deployment (UI + REST API)
 
 ```bash
 docker compose up -d
@@ -51,9 +51,9 @@ docker compose up -d
 # docker pull ghcr.io/khprateek/tonoplast:latest
 ```
 
-Set `TONOPLAST_DEMO_MODE=false` to boot with clean empty tables and downloadable CSV/Excel starter templates instead of sample demo data.
+Starts with a clean empty workspace (`TONOPLAST_DEMO_MODE=false`): download starter templates in **Tab 3 (Import & Templates)**, upload your `.csv`/`.xlsx` sheets, or click **Load Sample Manufacturing Dataset** in **Tab 1** to explore prebuilt plant data.
 
-- **Shortage-Risk Cockpit UI**: `http://localhost:8501`
+- **Reconciliation UI**: `http://localhost:8501`
 - **REST API & Swagger Docs**: `http://localhost:8000/docs`
 
 ### Option B: Local Python Environment
@@ -77,25 +77,26 @@ python -m uvicorn tonoplast.api.server:app --reload
 
 ```
   CSV / Excel Feeds ──► Column Auto-Mapper ──► DuckDB Embedded Columnar SQL
-  (ASNs, POs, WMS,       & Schema Validator     ├─ Python UDFs (UOM, Fuzzy SKU, Dates)
+  (ASNs, POs, WMS,       & Validation Warnings  ├─ Python UDFs (UOM, Fuzzy SKU, Dates)
    BOMs, Schedules)                             ├─ True ATP Inventory View
                                                 ├─ Recursive N-Level BOM Explosion
-                                                └─ Triage Queue & Financial ROI
+                                                └─ Queue, Exceptions & Exposure Summary
                                                        │
                              ┌─────────────────────────┴─────────────────────────┐
                              ▼                                                   ▼
-                   Cockpit UI (:8501)                                  FastAPI REST API (:8000/docs)
+                   Operational UI (:8501)                              FastAPI REST API (:8000/docs)
 ```
 
 ### Key Capabilities
 
-- **CSV & Excel Supplier Ingestion**: Upload `.csv` or `.xlsx` files via UI (`Tab 6: Data Import & SQL`) or `POST /api/v1/ingest/{table_name}` with automatic header alias mapping and schema validation.
-- **SKU & UOM Normalization**: Converts bulk packaging (`BOX_100`, `PK_50`, `CRATE_40`), hardware counts (`DZN`, `GROSS`, `PAIR`), and weight-to-piece units (`MT` ↔ `KG` ↔ `EA`), while reconciling SKU aliases using exact, hyphen-stripped, catalog cross-reference, and Jaro-Winkler ($\ge 0.85$) matching with revision and digit-transposition guards.
+- **CSV & Excel Ingestion**: Upload `.csv` or `.xlsx` files via **Tab 3 (`3. Import & Templates`)** or `POST /api/v1/ingest/{table_name}` with automatic header mapping and transparent warnings when optional cost or date columns are omitted.
+- **Exception-First Queue**: Surfaces `UNMATCHED_PO`, `SHORT_AGAINST_PO`, `INVALID_OR_MISSING_ETA`, `SKU_REVIEW_REQUIRED`, `CRITICAL_SHORT_SHIPMENT_EXPOSED`, and `DUPLICATE_PAYLOAD_SUPPRESSED`—never silently dropping unlinked POs.
+- **SKU & UOM Normalization**: Converts bulk packaging (`BOX_100`, `PK_50`, `CRATE_40`), hardware counts (`DZN`, `GROSS`, `PAIR`), and weight-to-piece units (`MT` ↔ `KG` ↔ `EA`), while matching SKU aliases against your uploaded `SUPPLIER_CATALOG_CROSS_REF` or PO line item (`>= 0.85` Jaro-Winkler with revision & transposition guards).
 - **Multi-Format Date Parsing**: Disambiguates `DD/MM/YYYY`, `MM/DD/YYYY`, ISO timestamps, compact EDI `YYYYMMDD`, 5-digit Excel serials, and Unix epochs.
 - **True ATP & Phantom Stock Detection**: Reconciles ERP book quantities against physical warehouse cycle counts and quality holds (`ATP = max(0, Q_wms - Q_allocated - Q_hold)`).
-- **Recursive Multi-Level BOM Shortage Engine**: Traces component shortages across arbitrary BOM depths (`WITH RECURSIVE`) into assembly-line starvation hours and downtime economics.
-- **1-Click Overrides & SHA-256 Audit Ledger**: Commits planner approvals and rollbacks to DuckDB with a tamper-evident cryptographic hash chain.
-- **What-If Disruption Simulator**: Models compound transit delays, supplier defect spikes, and demand surges with an additive risk-attribution waterfall.
+- **Recursive Multi-Level BOM Engine**: Traces component shortages across arbitrary BOM depths (`WITH RECURSIVE`) into assembly-line coverage hours and stoppage exposure in your configured workspace currency.
+- **Manual Approvals & Local SHA-256 Audit Log**: Commits approvals and rollbacks to DuckDB with sequential local SHA-256 hash chaining.
+- **What-If Sensitivity Planner**: Models transit delays, QA inspection holds, and schedule surges with an additive exposure attribution waterfall.
 
 ---
 

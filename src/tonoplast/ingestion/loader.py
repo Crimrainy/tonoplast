@@ -23,14 +23,14 @@ TABLE_SCHEMAS: Dict[str, Dict[str, Any]] = {
         "defaults": {
             "asn_line_id": lambda i: f"ASN-UPL-{i + 1:05d}",
             "asn_number": lambda i: f"ASN-BATCH-{i + 1:05d}",
-            "supplier_id": "SUP-UNKNOWN",
+            "supplier_id": "UNSPECIFIED",
             "po_line_number_ref": 1,
-            "raw_shipment_date": lambda _: datetime.now().strftime("%Y-%m-%d"),
-            "raw_eta_date": lambda _: datetime.now().strftime("%Y-%m-%d"),
+            "raw_shipment_date": "",
+            "raw_eta_date": "",
             "carrier_name": "Standard Carrier",
             "vehicle_lorry_no": "N/A",
             "source_format": "CSV_XLSX_UPLOAD",
-            "legacy_etl_status": "QUARANTINED",
+            "legacy_etl_status": "PENDING_RECON",
             "anomaly_type": "SUPPLIER_DISPATCH_UPLOAD",
             "ingested_at": lambda _: datetime.now(),
         },
@@ -58,7 +58,7 @@ TABLE_SCHEMAS: Dict[str, Dict[str, Any]] = {
             "part_category": "GENERAL",
             "standard_pack_size_ea": 1.0,
             "unit_weight_kg": 1.0,
-            "standard_cost_inr": 100.0,
+            "standard_cost": 0.0,
             "safety_stock_qty": 0.0,
             "planned_lead_time_days": 7.0,
             "criticality_class": "B",
@@ -70,7 +70,7 @@ TABLE_SCHEMAS: Dict[str, Dict[str, Any]] = {
             "base_uom": ["base_uom", "uom", "base_unit", "unit"],
             "standard_pack_size_ea": ["standard_pack_size_ea", "pack_size", "std_pack"],
             "unit_weight_kg": ["unit_weight_kg", "weight_kg", "unit_weight"],
-            "standard_cost_inr": ["standard_cost_inr", "unit_cost", "standard_cost", "cost"],
+            "standard_cost": ["standard_cost", "standard_cost_inr", "unit_cost", "cost"],
             "safety_stock_qty": ["safety_stock_qty", "safety_stock"],
             "planned_lead_time_days": ["planned_lead_time_days", "lead_time_days", "lead_time"],
             "criticality_class": ["criticality_class", "abc_class", "criticality"],
@@ -99,11 +99,11 @@ TABLE_SCHEMAS: Dict[str, Dict[str, Any]] = {
         "defaults": {
             "po_line_id": lambda i: f"PO-UPL-{i + 1:05d}",
             "line_number": 1,
-            "supplier_id": "SUP-UNKNOWN",
+            "supplier_id": "UNSPECIFIED",
             "ordered_uom": "EA",
-            "unit_price_inr": 100.0,
-            "order_date": lambda _: datetime.now().strftime("%Y-%m-%d"),
-            "promised_delivery_date": lambda _: datetime.now().strftime("%Y-%m-%d"),
+            "unit_price": 0.0,
+            "order_date": None,
+            "promised_delivery_date": None,
             "po_line_status": "OPEN",
         },
         "aliases": {
@@ -114,7 +114,7 @@ TABLE_SCHEMAS: Dict[str, Dict[str, Any]] = {
             "internal_part_num": ["internal_part_num", "part_num", "sku", "material_code"],
             "ordered_qty": ["ordered_qty", "order_qty", "qty"],
             "ordered_uom": ["ordered_uom", "uom", "unit"],
-            "unit_price_inr": ["unit_price_inr", "unit_price", "price"],
+            "unit_price": ["unit_price", "unit_price_inr", "price"],
             "order_date": ["order_date"],
             "promised_delivery_date": ["promised_delivery_date", "promised_date", "due_date"],
             "po_line_status": ["po_line_status", "status"],
@@ -143,13 +143,14 @@ TABLE_SCHEMAS: Dict[str, Dict[str, Any]] = {
         },
     },
     "PRODUCTION_SCHEDULES": {
-        "required": ["assembly_line_id", "parent_part_num", "planned_output_units", "finished_unit_value_inr"],
+        "required": ["assembly_line_id", "parent_part_num", "planned_output_units"],
         "defaults": {
             "schedule_id": lambda i: f"SCH-UPL-{i + 1:04d}",
             "assembly_line_name": lambda i: f"Assembly Line {i + 1}",
             "scheduled_start_ts": lambda _: datetime.now(),
             "scheduled_end_ts": lambda _: datetime.now(),
-            "downtime_burn_rate_inr_hr": 500000.0,
+            "finished_unit_value": 0.0,
+            "downtime_burn_rate_hr": 0.0,
             "schedule_status": "SCHEDULED_ACTIVE",
         },
         "aliases": {
@@ -158,8 +159,8 @@ TABLE_SCHEMAS: Dict[str, Dict[str, Any]] = {
             "assembly_line_name": ["assembly_line_name", "line_name"],
             "parent_part_num": ["parent_part_num", "parent_sku", "finished_sku", "product_sku"],
             "planned_output_units": ["planned_output_units", "planned_units", "target_qty"],
-            "finished_unit_value_inr": ["finished_unit_value_inr", "unit_value", "sales_price"],
-            "downtime_burn_rate_inr_hr": ["downtime_burn_rate_inr_hr", "burn_rate_hr", "downtime_cost_hr"],
+            "finished_unit_value": ["finished_unit_value", "finished_unit_value_inr", "unit_value", "sales_price"],
+            "downtime_burn_rate_hr": ["downtime_burn_rate_hr", "downtime_burn_rate_inr_hr", "burn_rate_hr", "downtime_cost_hr"],
             "schedule_status": ["schedule_status", "status"],
         },
     },
@@ -231,13 +232,13 @@ TABLE_DESCRIPTIONS: Dict[str, str] = {
 
 _NUMERIC_COLUMNS_BY_TABLE: Dict[str, Tuple[str, ...]] = {
     "ASN_LINES_RAW": ("raw_shipped_qty",),
-    "PURCHASE_ORDER_LINES": ("ordered_qty", "unit_price_inr"),
-    "PRODUCTION_SCHEDULES": ("planned_output_units", "finished_unit_value_inr", "downtime_burn_rate_inr_hr"),
+    "PURCHASE_ORDER_LINES": ("ordered_qty", "unit_price"),
+    "PRODUCTION_SCHEDULES": ("planned_output_units", "finished_unit_value", "downtime_burn_rate_hr"),
     "BILL_OF_MATERIALS": ("qty_per_assembly", "scrap_allowance_pct"),
     "ITEM_MASTER": (
         "standard_pack_size_ea",
         "unit_weight_kg",
-        "standard_cost_inr",
+        "standard_cost",
         "safety_stock_qty",
         "planned_lead_time_days",
     ),
@@ -265,7 +266,7 @@ _TEMPLATE_EXAMPLE_ROWS: Dict[str, Dict[str, Any]] = {
         "base_uom": "EA",
         "standard_pack_size_ea": 100.0,
         "unit_weight_kg": 0.12,
-        "standard_cost_inr": 250.0,
+        "standard_cost": 250.0,
         "safety_stock_qty": 500.0,
         "planned_lead_time_days": 7.0,
         "criticality_class": "A",
@@ -317,7 +318,7 @@ _TEMPLATE_EXAMPLE_ROWS: Dict[str, Dict[str, Any]] = {
         "internal_part_num": "PART-001",
         "ordered_qty": 1000.0,
         "ordered_uom": "EA",
-        "unit_price_inr": 250.0,
+        "unit_price": 250.0,
         "order_date": "2026-10-01",
         "promised_delivery_date": "2026-10-12",
         "po_line_status": "OPEN",
@@ -328,8 +329,8 @@ _TEMPLATE_EXAMPLE_ROWS: Dict[str, Dict[str, Any]] = {
         "assembly_line_name": "Main Assembly Line 1",
         "parent_part_num": "ASSY-MOTOR-01",
         "planned_output_units": 500.0,
-        "finished_unit_value_inr": 25000.0,
-        "downtime_burn_rate_inr_hr": 500000.0,
+        "finished_unit_value": 25000.0,
+        "downtime_burn_rate_hr": 500000.0,
         "schedule_status": "SCHEDULED_ACTIVE",
     },
     "ASN_LINES_RAW": {
@@ -346,8 +347,8 @@ _TEMPLATE_EXAMPLE_ROWS: Dict[str, Dict[str, Any]] = {
         "carrier_name": "BlueDart Freight",
         "vehicle_lorry_no": "MH-12-AB-1234",
         "source_format": "CSV_UPLOAD",
-        "legacy_etl_status": "QUARANTINED",
-        "anomaly_type": "SKU_DRIFT_AND_UOM_BOX",
+        "legacy_etl_status": "PENDING_RECON",
+        "anomaly_type": "SUPPLIER_DISPATCH_UPLOAD",
     },
 }
 
@@ -468,18 +469,43 @@ def validate_and_prepare_table(
             dataframe=df,
         )
 
+    _DEFAULT_FIELD_WARNINGS: Dict[str, Dict[str, str]] = {
+        "ASN_LINES_RAW": {
+            "supplier_id": "Column 'supplier_id' omitted — labeled 'UNSPECIFIED'.",
+            "raw_eta_date": "Column 'raw_eta_date' omitted — blank ETA dates flagged for review.",
+        },
+        "ITEM_MASTER": {
+            "standard_cost": "Column 'standard_cost' omitted — defaulted to 0.0 (unvalued items excluded from inventory variance cost).",
+        },
+        "PURCHASE_ORDER_LINES": {
+            "unit_price": "Column 'unit_price' omitted — defaulted to 0.0.",
+            "promised_delivery_date": "Column 'promised_delivery_date' omitted — left blank.",
+        },
+        "PRODUCTION_SCHEDULES": {
+            "finished_unit_value": "Column 'finished_unit_value' omitted — defaulted to 0.0 (quantity deficits tracked without revenue value).",
+            "downtime_burn_rate_hr": "Column 'downtime_burn_rate_hr' omitted — defaulted to 0.0 (hourly downtime cost excluded).",
+        },
+    }
+    table_warnings = _DEFAULT_FIELD_WARNINGS.get(table_key, {})
+
     for col, default_val in schema["defaults"].items():
         if col not in df.columns:
             if callable(default_val):
                 df[col] = [default_val(idx) for idx in range(len(df))]
             else:
                 df[col] = default_val
+            if col in table_warnings:
+                warnings.append(table_warnings[col])
         else:
             if callable(default_val):
                 mask = df[col].isna()
                 if mask.any():
                     df.loc[mask, col] = [default_val(idx) for idx in range(int(mask.sum()))]
+            elif default_val is None:
+                pass
             else:
+                if df[col].isna().any() and col in table_warnings:
+                    warnings.append(table_warnings[col])
                 df[col] = df[col].fillna(default_val)
 
     for num_col in _NUMERIC_COLUMNS_BY_TABLE.get(table_key, ()):
@@ -493,6 +519,8 @@ def validate_and_prepare_table(
     if table_key == "ASN_LINES_RAW":
         df["raw_supplier_sku"] = df["raw_supplier_sku"].astype(str).str.strip()
         df["raw_shipped_uom"] = df["raw_shipped_uom"].astype(str).str.strip().str.upper()
+        df["raw_eta_date"] = df["raw_eta_date"].fillna("").astype(str).str.strip()
+        df["raw_shipment_date"] = df["raw_shipment_date"].fillna("").astype(str).str.strip()
 
     if table_key == "SUPPLIER_CATALOG_CROSS_REF":
         clean_mask = df["clean_supplier_part_num"].astype(str).str.strip() == ""

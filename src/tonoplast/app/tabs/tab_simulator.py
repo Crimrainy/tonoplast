@@ -1,4 +1,4 @@
-"""Tab 3: Interactive 'What-If' Chaos Simulator: Real-Time In-DB Stress Testing."""
+"""Tab 4: Operational What-If Supply Disruption & Demand Sensitivity Planner."""
 
 from __future__ import annotations
 
@@ -8,12 +8,9 @@ import streamlit as st
 
 from tonoplast.app.theme import (
     COLOR_BORDER,
-    COLOR_BRAND_PRIMARY,
-    COLOR_BRAND_SOFT,
     COLOR_CHART_ACCENT,
     COLOR_CHART_PRIMARY,
     COLOR_CHART_SECONDARY,
-    COLOR_DANGER,
     COLOR_TEXT_PRIMARY,
     COLOR_TEXT_SECONDARY,
     apply_tonoplast_theme,
@@ -23,23 +20,25 @@ from tonoplast.app.theme import (
 from tonoplast.engine import TonoplastClient
 
 
-def apply_chaos_preset(delay: int, defect_pct: int, surge_mult: float) -> None:
-    """Streamlit on_click callback to update chaos simulation sliders before script render."""
+def apply_scenario_preset(delay: int, defect_pct: int, surge_mult: float) -> None:
+    """Updates scenario planning sliders cleanly before re-render."""
     st.session_state["sim_version"] = st.session_state.get("sim_version", 0) + 1
     st.session_state["sim_transit_delay"] = int(delay)
     st.session_state["sim_quarantine_rate"] = int(defect_pct)
     st.session_state["sim_demand_surge"] = float(surge_mult)
 
 
+# Backward-compatible alias for unit tests
+apply_chaos_preset = apply_scenario_preset
+
+
 def render_scenario_simulator_tab(
     client: TonoplastClient,
     marts: dict,
-    perspective_mode: str = "TONOPLAST_ACTIVE",
+    perspective_mode: str | None = None,
 ) -> None:
-    """Tab 3: Interactive 'What-If' Chaos Simulator: Real-Time In-DB Stress Testing."""
-    is_tonoplast = (perspective_mode == "TONOPLAST_ACTIVE")
-
-    # Ensure slider state keys and version counter are initialized
+    """Renders Tab 4: Sensitivity Planner modeling transit delays, QA holds, and demand changes."""
+    del perspective_mode
     if "sim_version" not in st.session_state:
         st.session_state["sim_version"] = 0
     if "sim_transit_delay" not in st.session_state:
@@ -49,85 +48,50 @@ def render_scenario_simulator_tab(
     if "sim_demand_surge" not in st.session_state:
         st.session_state["sim_demand_surge"] = 1.00
 
-    if not is_tonoplast:
-        st.markdown(
-            f"""
-            <div style="background-color: #FDF4F4; border: 1px solid #F5C6C6; border-left: 5px solid {COLOR_DANGER}; border-radius: 9px; padding: 10px 16px; margin-bottom: 14px;">
-                <span style="font-weight: 700; color: {COLOR_DANGER}; font-size: 0.82rem;">⚠️ TRADITIONAL ERP SIMULATION RESTRICTION</span>
-                <div style="font-size: 0.76rem; color: #68756B; margin-top: 2px;">
-                    Traditional ERP operates on static batch ETL schedules and cannot simulate multi-parameter supply disruptions in memory. Turn ON Tonoplast to unlock real-time monsoon delay, foundry defect spike, and demand surge simulations.
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-    else:
-        st.markdown(
-            f"""
-            <div style="background-color: {COLOR_BRAND_SOFT}; border: 1px solid #C6DBC3; border-left: 5px solid {COLOR_BRAND_PRIMARY}; border-radius: 9px; padding: 10px 16px; margin-bottom: 14px;">
-                <span style="font-weight: 700; color: {COLOR_BRAND_PRIMARY}; font-size: 0.82rem;">🟢 TONOPLAST IN-DB SIMULATOR: LIVE RECURSIVE BOM STRESS-TESTING</span>
-                <div style="font-size: 0.76rem; color: #68756B; margin-top: 2px;">
-                    DuckDB evaluates multi-table joins, harmonization UDFs, and starvation horizons in columnar RAM as disruption sliders move.
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-    st.subheader("Interactive 'What-If' Chaos Simulator: Real-Time In-DB Stress Testing")
+    st.subheader("What-If Sensitivity & Supply Disruption Planner")
     st.caption(
-        "Operations face simultaneous compound disruptions: carrier transit delays, supplier QA holds, "
-        "and sudden production throughput surges. DuckDB evaluates multi-table joins, harmonization UDFs, "
-        "and starvation horizons sub-second in columnar RAM."
+        "Test how inbound transit delays, incoming QA inspection holds, or schedule increases "
+        "affect component coverage and stoppage exposure."
     )
 
-    # 1. 1-Click Crisis Presets
     st.markdown(
         f"""
-        <div style="font-size: 0.70rem; font-weight: 700; color: {COLOR_TEXT_SECONDARY}; letter-spacing: 0.8px; text-transform: uppercase; margin-top: 6px; margin-bottom: 8px;">
-            1. ONE-CLICK OPERATIONAL CRISIS PRESETS
+        <div style="font-size: 0.70rem; font-weight: 700; color: {COLOR_TEXT_SECONDARY}; letter-spacing: 0.7px; text-transform: uppercase; margin-top: 4px; margin-bottom: 8px;">
+            Scenario Presets
         </div>
         """,
         unsafe_allow_html=True,
     )
     col_b1, col_b2, col_b3, col_b4 = st.columns(4)
-
     col_b1.button(
-        "🟢 Baseline Operations",
-        on_click=apply_chaos_preset,
+        "Baseline Schedule",
+        on_click=apply_scenario_preset,
         args=(0, 0, 1.00),
-        help="Reset all disruption parameters to normal operations (0 delay, 0% defects, 1.0x surge)",
         use_container_width=True,
     )
-
     col_b2.button(
-        "🚚 Severe Transit Delay (+3d)",
-        on_click=apply_chaos_preset,
+        "+3d Transit Delay",
+        on_click=apply_scenario_preset,
         args=(3, 5, 1.00),
-        help="Carrier corridor disruptions causing +3 days transit delay & 5% transit damage",
         use_container_width=True,
     )
-
     col_b3.button(
-        "⚙️ Supplier Quality Hold (35%)",
-        on_click=apply_chaos_preset,
+        "35% QA Inspection Hold",
+        on_click=apply_scenario_preset,
         args=(1, 35, 1.00),
-        help="Incoming QA inspection hold spike (35% quarantine reject, +1 day delay)",
         use_container_width=True,
     )
-
     col_b4.button(
-        "📈 Peak Demand Surge (1.35x)",
-        on_click=apply_chaos_preset,
+        "1.35x Demand Surge",
+        on_click=apply_scenario_preset,
         args=(2, 15, 1.35),
-        help="Peak demand production surge (+35% assembly throughput, +2 days delay, 15% quarantine)",
         use_container_width=True,
     )
 
-    # 2. Interactive Parameter Sliders
     st.markdown(
         f"""
-        <div style="font-size: 0.70rem; font-weight: 700; color: {COLOR_TEXT_SECONDARY}; letter-spacing: 0.8px; text-transform: uppercase; margin-top: 16px; margin-bottom: 8px;">
-            2. FINE-TUNED CHAOS CONTROL KNOBS
+        <div style="font-size: 0.70rem; font-weight: 700; color: {COLOR_TEXT_SECONDARY}; letter-spacing: 0.7px; text-transform: uppercase; margin-top: 14px; margin-bottom: 6px;">
+            Sensitivity Parameters
         </div>
         """,
         unsafe_allow_html=True,
@@ -141,42 +105,38 @@ def render_scenario_simulator_tab(
 
     with col_s1:
         sim_delay = st.slider(
-            "Logistics Transit Delay (Days):",
+            "Inbound Transit Delay (Days)",
             min_value=0,
             max_value=5,
             value=cur_delay,
             step=1,
-            help="Simulates highway closures, customs holds, or carrier delays on incoming shipments.",
             key=f"slider_transit_delay_{sim_v}",
         )
         st.session_state["sim_transit_delay"] = sim_delay
 
     with col_s2:
         sim_quar = st.slider(
-            "Supplier Quality Defect Rate (% Hold):",
+            "Incoming QA Hold Rate (%)",
             min_value=0,
             max_value=50,
             value=cur_quar,
             step=5,
-            help="Simulates in-plant QA gate rejection rate sequestering incoming stock into quality hold.",
             key=f"slider_quarantine_rate_{sim_v}",
         )
         st.session_state["sim_quarantine_rate"] = sim_quar
 
     with col_s3:
         sim_surge = st.slider(
-            "Assembly Throughput Surge Multiplier:",
+            "Schedule Demand Multiplier",
             min_value=1.00,
             max_value=1.50,
             value=cur_surge,
             step=0.05,
             format="%.2fx",
-            help="Simulates OEM assembly overtime / weekend surge shifts accelerating component burn rate.",
             key=f"slider_demand_surge_{sim_v}",
         )
         st.session_state["sim_demand_surge"] = sim_surge
 
-    # 3. Compute Simulated Marts
     sim_results = client.compute_simulation_marts(
         transit_delay_days=sim_delay,
         quarantine_defect_pct=float(sim_quar) / 100.0,
@@ -190,10 +150,10 @@ def render_scenario_simulator_tab(
     sim_bom = sim_marts["bom_risk_mart"]
     base_bom = base_marts["bom_risk_mart"]
 
-    sim_net = float(sim_roi["net_risk_inr"])
-    delta_net = float(sim_results["delta_net_risk_inr"])
-    sim_exp = float(sim_roi["total_stoppage_exposure_inr"])
-    delta_exp = float(sim_results["delta_total_exposure_inr"])
+    sim_net = float(sim_roi["net_exposure"])
+    delta_net = float(sim_results["delta_net_exposure"])
+    sim_exp = float(sim_roi["total_stoppage_exposure"])
+    delta_exp = float(sim_results["delta_total_exposure"])
 
     def _min_hrs(df: pd.DataFrame) -> float:
         if len(df) == 0 or "hours_to_starvation_harmonized" not in df.columns:
@@ -209,81 +169,50 @@ def render_scenario_simulator_tab(
     sim_short_count = int((sim_bom["true_net_deficit_qty"] > 0).sum()) if len(sim_bom) > 0 else 0
     delta_short = sim_short_count - base_short_count
 
-    is_chaos_active = (sim_delay > 0 or sim_quar > 0 or sim_surge > 1.00)
-    recalc_latency = float(sim_marts["query_latency_ms"])
-    sim_total_rows = int(sim_marts.get("telemetry", {}).get("total_rows_evaluated", len(sim_marts["asn_lineage_mart"])))
-    base_net_val = float(base_roi["net_risk_inr"])
-    base_exp_val = float(base_roi["total_stoppage_exposure_inr"])
-
-    status_label = (
-        f"🔴 CHAOS ACTIVE (+{sim_delay}d delay, {sim_quar}% defect, {sim_surge:.2f}x surge)"
-        if is_chaos_active
-        else "🟢 BASELINE RUN (Standard Operations)"
-    )
-    status_color = COLOR_DANGER if is_chaos_active else COLOR_BRAND_PRIMARY
-
-    st.markdown(
-        f"""
-        <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 8px 0; margin-top: 8px; margin-bottom: 16px; border-top: 1px solid {COLOR_BORDER}; border-bottom: 1px solid {COLOR_BORDER}; font-size: 0.76rem; color: {COLOR_TEXT_SECONDARY};">
-            <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 14px;">
-                <span style="font-weight: 700; color: {status_color};">{status_label}</span>
-                <span style="color: {COLOR_BORDER};">•</span>
-                <span>Recalculation: <strong style="color: {COLOR_TEXT_PRIMARY};">{recalc_latency:.1f} ms</strong> <code style="font-size: 0.70rem; color: #FFFFFF; background: rgba(0, 0, 0, 0.25); padding: 2px 6px; border-radius: 4px;">{sim_marts.get('compute_source', 'PANDAS_MIRROR')}</code></span>
-                <span style="color: {COLOR_BORDER};">•</span>
-                <span>Evaluated: <strong style="color: {COLOR_TEXT_PRIMARY};">{sim_total_rows:,} rows</strong></span>
-                <span style="color: {COLOR_BORDER};">•</span>
-                <span style="color: {COLOR_BRAND_PRIMARY}; font-weight: 600;">Sequential Additive Attribution</span>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    # 4. Comparative Delta KPI Cards
     m1, m2, m3, m4 = st.columns(4)
     m1.metric(
-        "Simulated Revenue at Risk",
+        "Simulated Net Exposure",
         format_currency(sim_net),
-        f"+{format_currency(delta_net)} Escalation" if delta_net > 0 else f"Baseline ({format_currency(base_net_val)})",
-        delta_color="inverse",
+        f"+{format_currency(delta_net)} vs Baseline" if delta_net > 0 else f"Baseline ({format_currency(base_roi['net_exposure'])})",
+        delta_color="inverse" if delta_net > 0 else "off",
     )
     m2.metric(
-        "Total Inaction Exposure",
+        "Total Stoppage Exposure",
         format_currency(sim_exp),
-        f"+{format_currency(delta_exp)} Downtime Loss" if delta_exp > 0 else f"Baseline ({format_currency(base_exp_val)})",
-        delta_color="inverse",
+        f"+{format_currency(delta_exp)} vs Baseline" if delta_exp > 0 else f"Baseline ({format_currency(base_roi['total_stoppage_exposure'])})",
+        delta_color="inverse" if delta_exp > 0 else "off",
     )
     m3.metric(
-        "Earliest Assembly Line Halt",
+        "Shortest Coverage",
         f"{sim_min_hrs:.1f} Hours",
-        f"{delta_hrs:+.1f} Hours Shift" if delta_hrs != 0 else f"Baseline ({base_min_hrs:.1f} hrs)",
-        delta_color="inverse",
+        f"{delta_hrs:+.1f} hrs change" if delta_hrs != 0 else f"Baseline ({base_min_hrs:.1f}h)",
+        delta_color="inverse" if delta_hrs < 0 else "off",
     )
     m4.metric(
-        "Starving Component SKUs",
-        f"{sim_short_count} of {len(sim_bom)} SKUs",
-        f"+{delta_short} Newly Starving SKUs" if delta_short > 0 else f"Baseline ({base_short_count} SKU{'s' if base_short_count != 1 else ''})",
-        delta_color="inverse",
+        "Components in Deficit",
+        f"{sim_short_count} of {len(sim_bom)}",
+        f"+{delta_short} additional" if delta_short > 0 else f"Baseline ({base_short_count})",
+        delta_color="inverse" if delta_short > 0 else "off",
     )
 
-    # 5. Visualizations with generous spacing & clean separation
-    st.markdown("<div style='margin-top: 1.5rem;'></div>", unsafe_allow_html=True)
     if len(base_bom) == 0 or len(sim_bom) == 0:
         st.info(
-            "Upload `ITEM_MASTER`, `BILL_OF_MATERIALS`, and `PRODUCTION_SCHEDULES` in Tab "
-            "**6. Data Import & SQL** to run what-if line starvation stress tests."
+            "Upload `ITEM_MASTER`, `BILL_OF_MATERIALS`, and `PRODUCTION_SCHEDULES` in **Tab 3 (Import & Templates)** "
+            "to model scenario impact across assembly lines."
         )
         return
+
+    st.markdown("<div style='margin-top: 1.15rem;'></div>", unsafe_allow_html=True)
     col_v1, col_v2 = st.columns([1, 1])
 
     with col_v1:
         st.markdown(
             f"""
-            <div style="font-weight: 700; font-size: 0.92rem; color: {COLOR_TEXT_PRIMARY}; margin-bottom: 2px;">
-                Component Run Window Horizon (Baseline vs Chaos)
+            <div style="font-weight: 700; font-size: 0.90rem; color: {COLOR_TEXT_PRIMARY}; margin-bottom: 2px;">
+                Component Coverage Hours (Baseline vs Scenario)
             </div>
             <div style="font-size: 0.76rem; color: {COLOR_TEXT_SECONDARY}; margin-bottom: 8px;">
-                Available production hours per component before assembly line starvation
+                Projected buffer hours before line shortfall under current parameters
             </div>
             """,
             unsafe_allow_html=True,
@@ -303,7 +232,7 @@ def render_scenario_simulator_tab(
             go.Bar(
                 x=merged_bom["component_part_num"],
                 y=merged_bom["baseline_run_hours"],
-                name="Baseline Hours",
+                name="Baseline",
                 marker_color=COLOR_CHART_SECONDARY,
             )
         )
@@ -311,7 +240,7 @@ def render_scenario_simulator_tab(
             go.Bar(
                 x=merged_bom["component_part_num"],
                 y=merged_bom["simulated_run_hours"],
-                name="Post-Shock Hours",
+                name="Scenario",
                 marker_color=COLOR_CHART_PRIMARY,
             )
         )
@@ -319,42 +248,27 @@ def render_scenario_simulator_tab(
             y=48.0,
             line_dash="dash",
             line_color=COLOR_CHART_ACCENT,
-            annotation_text=" 48h Safety Target",
+            annotation_text=" 48h Target",
             annotation_position="top right",
             annotation_font=dict(size=9.5, color=COLOR_CHART_ACCENT),
         )
-        fig_horizon = apply_tonoplast_theme(fig_horizon, height=390)
+        fig_horizon = apply_tonoplast_theme(fig_horizon, height=370)
         fig_horizon.update_layout(
             barmode="group",
-            margin=dict(l=36, r=16, t=28, b=85),
-            legend=dict(
-                orientation="h",
-                yanchor="bottom",
-                y=1.02,
-                xanchor="right",
-                x=1.0,
-                font=dict(size=10, color=COLOR_TEXT_SECONDARY),
-            ),
-            xaxis=dict(
-                tickangle=-45,
-                tickfont=dict(size=9, color=COLOR_TEXT_SECONDARY),
-                title=None,
-            ),
-            yaxis=dict(
-                title=dict(text="Available Hours", font=dict(size=10, color=COLOR_TEXT_SECONDARY)),
-                tickfont=dict(size=10, color=COLOR_TEXT_SECONDARY),
-            ),
+            margin=dict(l=36, r=16, t=24, b=85),
+            xaxis=dict(tickangle=-45, tickfont=dict(size=9, color=COLOR_TEXT_SECONDARY), title=None),
+            yaxis=dict(title=dict(text="Coverage Hours", font=dict(size=10, color=COLOR_TEXT_SECONDARY))),
         )
         st.plotly_chart(fig_horizon, use_container_width=True)
 
     with col_v2:
         st.markdown(
             f"""
-            <div style="font-weight: 700; font-size: 0.92rem; color: {COLOR_TEXT_PRIMARY}; margin-bottom: 2px;">
-                Disruption Factor Exposure Attribution Waterfall
+            <div style="font-weight: 700; font-size: 0.90rem; color: {COLOR_TEXT_PRIMARY}; margin-bottom: 2px;">
+                Exposure Attribution Waterfall
             </div>
             <div style="font-size: 0.76rem; color: {COLOR_TEXT_SECONDARY}; margin-bottom: 8px;">
-                Step-by-step risk escalation from baseline deficit to compound shock
+                Sequential contribution from baseline deficit to modeled shock
             </div>
             """,
             unsafe_allow_html=True,
@@ -362,11 +276,11 @@ def render_scenario_simulator_tab(
 
         wf_data = sim_results["waterfall_data"]
         label_map = {
-            "1. Baseline True Shortage": "1. Baseline<br>Shortage",
-            "2. Logistics Transit Drift": "2. Transit<br>Drift",
-            "3. Quarantine Defect Spike": "3. Quarantine<br>Defects",
+            "1. Baseline True Shortage": "1. Baseline",
+            "2. Logistics Transit Drift": "2. Transit<br>Delay",
+            "3. Quarantine Defect Spike": "3. QA Hold<br>Spike",
             "4. Surge Output Demand": "4. Demand<br>Surge",
-            "Total Simulated Exposure": "Total Net<br>Exposure",
+            "Total Simulated Exposure": "Scenario<br>Total",
         }
         unit_suffix, divisor, sym = currency_scale_unit()
         sym_prefix = f"{sym} " if any(ch.isalpha() for ch in sym) else sym
@@ -375,12 +289,10 @@ def render_scenario_simulator_tab(
         amounts_scaled = [round(a / divisor, 2) for a in amounts]
         measures = [d["Type"] for d in wf_data]
 
-        text_amounts = []
-        for i, a in enumerate(amounts):
-            if abs(a) > 1000 or measures[i] == "total":
-                text_amounts.append(format_currency(a))
-            else:
-                text_amounts.append("")
+        text_amounts = [
+            format_currency(a) if (abs(a) > 1000 or measures[i] == "total") else ""
+            for i, a in enumerate(amounts)
+        ]
 
         fig_wf = go.Figure(
             go.Waterfall(
@@ -399,18 +311,13 @@ def render_scenario_simulator_tab(
                 totals={"marker": {"color": "#1E4D38"}},
             )
         )
-        fig_wf = apply_tonoplast_theme(fig_wf, height=390)
+        fig_wf = apply_tonoplast_theme(fig_wf, height=370)
         max_scaled = max(amounts_scaled) if amounts_scaled else 6.0
         fig_wf.update_layout(
-            margin=dict(l=44, r=16, t=28, b=65),
-            xaxis=dict(
-                tickangle=0,
-                tickfont=dict(size=9.5, color=COLOR_TEXT_SECONDARY),
-                title=None,
-            ),
+            margin=dict(l=44, r=16, t=24, b=60),
+            xaxis=dict(tickangle=0, tickfont=dict(size=9.5, color=COLOR_TEXT_SECONDARY), title=None),
             yaxis=dict(
-                title=dict(text=f"Escalated Exposure ({sym} {unit_suffix})", font=dict(size=10, color=COLOR_TEXT_SECONDARY)),
-                tickfont=dict(size=10, color=COLOR_TEXT_SECONDARY),
+                title=dict(text=f"Exposure ({sym} {unit_suffix})", font=dict(size=10, color=COLOR_TEXT_SECONDARY)),
                 ticksuffix=f" {unit_suffix}",
                 tickprefix=sym_prefix,
                 range=[0, max(max_scaled * 1.25, 6.0)],
@@ -418,43 +325,36 @@ def render_scenario_simulator_tab(
         )
         st.plotly_chart(fig_wf, use_container_width=True)
 
-    # 6. Detailed Component Deficit & Emergency Action Matrix
-    st.markdown("<div style='margin-top: 1.5rem;'></div>", unsafe_allow_html=True)
-    st.subheader("Simulated Component Deficit & Emergency Action Matrix")
-    st.caption("Displays components under risk of halting production lines and the recommended emergency mitigation.")
-
-    def get_action_recommendation(row: pd.Series) -> str:
-        deficit = row["true_net_deficit_qty"]
-        hrs = row["hours_to_starvation_harmonized"]
-        if deficit <= 0:
-            return "SECURED: Within Buffer"
-        if hrs < 12.0:
-            return "CRITICAL: Air-Charter Express Hotshot"
-        if hrs < 24.0:
-            return "URGENT: Dedicated Hot-Shot Direct Truck"
-        return "PRIORITY: Reallocate Line Safety Buffer"
-
-    sim_display_df = sim_bom.copy()
-    sim_display_df = sim_display_df.merge(
+    st.subheader("Scenario Line-Item Impact")
+    sim_display_df = sim_bom.merge(
         base_bom[["assembly_line_id", "component_part_num", "hours_to_starvation_harmonized"]].rename(
             columns={"hours_to_starvation_harmonized": "base_hrs_to_stop"}
         ),
         on=["assembly_line_id", "component_part_num"],
     )
-    sim_display_df["recommended_action"] = sim_display_df.apply(get_action_recommendation, axis=1)
+
+    def _recommended_step(row: pd.Series) -> str:
+        deficit = float(row["true_net_deficit_qty"])
+        hrs = float(row["hours_to_starvation_harmonized"])
+        if deficit <= 0:
+            return "Covered"
+        if hrs < 12.0:
+            return "Immediate Expedite / Reallocate"
+        if hrs < 24.0:
+            return "Expedite Next Shift"
+        return "Monitor / Split PO"
 
     table_data = pd.DataFrame(
         {
             "Assembly Line": sim_display_df["assembly_line_id"],
             "Component SKU": sim_display_df["component_part_num"],
-            "Part Description": sim_display_df["part_description"],
-            "Baseline Run Hrs": sim_display_df["base_hrs_to_stop"].apply(lambda v: f"{v:.1f} hrs"),
-            "Simulated Run Hrs": sim_display_df["hours_to_starvation_harmonized"].apply(lambda v: f"{v:.1f} hrs"),
-            "Simulated Deficit Qty": sim_display_df["true_net_deficit_qty"].apply(lambda v: f"{v:,.0f}" if v > 0 else "0 (Balanced)"),
-            "Revenue at Risk": sim_display_df["revenue_at_risk_net_inr"].apply(format_currency),
-            "Plant Idle Loss": sim_display_df["plant_idle_cost_inr"].apply(format_currency),
-            "Total Inaction Loss": sim_display_df["total_stoppage_exposure_inr"].apply(format_currency),
-            "Recommended Action": sim_display_df["recommended_action"],
+            "Description": sim_display_df["part_description"],
+            "Baseline Coverage": sim_display_df["base_hrs_to_stop"].apply(lambda v: f"{v:.1f}h"),
+            "Scenario Coverage": sim_display_df["hours_to_starvation_harmonized"].apply(lambda v: f"{v:.1f}h"),
+            "Deficit Qty": sim_display_df["true_net_deficit_qty"].apply(lambda v: f"{v:,.1f}" if v > 0 else "0"),
+            "Net Exposure": sim_display_df["revenue_at_risk_net"].apply(format_currency),
+            "Downtime Exposure": sim_display_df["plant_idle_cost"].apply(format_currency),
+            "Action": sim_display_df.apply(_recommended_step, axis=1),
         }
     )
     st.dataframe(table_data, use_container_width=True, hide_index=True)

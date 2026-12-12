@@ -15,16 +15,18 @@ def load_supplier_catalog_cross_ref(
     source: str | Path | Any = None,
 ) -> Dict[str, str]:
     """
-    Loads supplier-to-internal part cross-references from a DataFrame or CSV file.
+    Loads supplier-to-internal part cross-references from an explicit DataFrame or CSV path.
     Returns a dictionary mapping clean_supplier_part_num -> internal_part_num.
     """
+    if source is None:
+        return {}
     try:
         import pandas as pd
 
         if isinstance(source, pd.DataFrame):
             df = source
         else:
-            path = Path(source) if source else Path("data/raw/supplier_catalog_cross_ref.csv")
+            path = Path(source)
             df = pd.read_csv(path) if path.exists() else None
     except Exception:
         df = None
@@ -38,24 +40,12 @@ def load_supplier_catalog_cross_ref(
             internal_v = str(row.get("internal_part_num", "")).strip().upper()
             if clean_k and internal_v:
                 mapping[clean_k] = internal_v
-        if mapping:
-            return mapping
+        return mapping
 
-    return {
-        "6204ZZ": "ENG-BRG-6204-01",
-        "FBD6204ZZ": "ENG-BRG-6204-01",
-        "M12X15HT109": "ENG-BLT-M12-109",
-        "42CRCONROD04": "ENG-CRD-42CR-04",
-        "HSRHEL34": "TRN-GER-HEL-34",
-        "DUCHUB14": "AXL-HUB-DUC-14",
-        "FKM85SEAL": "AXL-SEL-FKM-85",
-        "STALAM01SIL": "EVC-STA-LAM-01",
-        "CUHAIRPIN04": "EVC-WND-CU-04",
-        "42CRMO4BILLET": "RAW-STL-42CR-B",
-    }
+    return {}
 
 
-KNOWN_SUPPLIER_SKU_ALIASES: Dict[str, str] = load_supplier_catalog_cross_ref()
+KNOWN_SUPPLIER_SKU_ALIASES: Dict[str, str] = {}
 
 
 def extract_adaptive_ngrams(s: str) -> Set[str]:
@@ -450,7 +440,11 @@ def resolve_supplier_sku(
                 return best_alias_sku, "FUZZY_MATCH_REVIEW_BAND", round(best_jw, 2)
 
     if cleaned_po and not has_dim_conflict:
-        return cleaned_po, "PO_LINEAGE_FALLBACK", 0.82
+        po_tokens = [t for t in re.split(r"[-_./\s]", cleaned_po) if len(t) >= 2]
+        raw_tokens = {t for t in re.split(r"[-_./\s]", cleaned_raw) if len(t) >= 2}
+        has_token_overlap = any(tok in alnum_raw for tok in po_tokens) or any(tok in alnum_po for tok in raw_tokens)
+        if has_token_overlap or jaro_winkler_similarity(alnum_raw, alnum_po) >= 0.72:
+            return cleaned_po, "PO_LINEAGE_FALLBACK", 0.82
 
     return cleaned_raw, "UNRESOLVED", 0.00
 

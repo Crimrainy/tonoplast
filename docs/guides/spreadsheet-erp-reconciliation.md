@@ -26,29 +26,29 @@ When `TONOPLAST_DEMO_MODE=false`, Tonoplast initializes empty DuckDB schema tabl
 
 ## Step 2: Download Starter Templates & Map Columns Automatically
 
-Download an 8-sheet Excel starter workbook (`00_UPLOAD_GUIDE` + 8 canonical sheets) from **Tab 6 (`6. Data Import & SQL`)** or the API:
+Download an 8-sheet Excel starter workbook (`00_UPLOAD_GUIDE` + 8 canonical sheets) from **Tab 3 (`3. Import & Templates`)** or the API:
 
 ```bash
 curl -o tonoplast_starter_templates.xlsx "http://localhost:8000/api/v1/templates?include_examples=true"
 ```
 
 Recommended upload sequence across `TABLE_SCHEMAS`:
-1. `ITEM_MASTER` (internal SKUs, base UOMs, standard costs)
+1. `ITEM_MASTER` (internal SKUs, base UOMs, `standard_cost`)
 2. `SUPPLIER_MASTER` (vendor directory and supplier date formats)
 3. `SUPPLIER_CATALOG_CROSS_REF` (optional vendor SKU aliases)
 4. `BILL_OF_MATERIALS` (parent-to-component usages)
 5. `WAREHOUSE_INVENTORY_LEDGER` (ERP book balances vs. WMS cycle counts & QA holds)
-6. `PURCHASE_ORDER_LINES` (open PO numbers, SKUs, ordered quantities)
-7. `PRODUCTION_SCHEDULES` (active lines, target units, burn rates)
+6. `PURCHASE_ORDER_LINES` (open PO numbers, SKUs, ordered quantities, `unit_price`)
+7. `PRODUCTION_SCHEDULES` (active lines, target units, optional burn rates)
 8. `ASN_LINES_RAW` (supplier dispatch sheets queued for reconciliation)
 
-Common column names (`Vendor SKU`, `Qty`, `Unit`, `PO No`, `ETA`, `Physical Qty`, `Hold Qty`, `Part No`) are mapped automatically by `auto_map_columns()` in [`loader.py`](https://github.com/Khprateek/tonoplast/blob/main/src/tonoplast/ingestion/loader.py), and comma-formatted numbers like `"1,250"` are coerced cleanly.
+Common column names (`Vendor SKU`, `Qty`, `Unit`, `PO No`, `ETA`, `Physical Qty`, `Hold Qty`, `Part No`, `Unit Cost`) are mapped automatically by `auto_map_columns()` in [`loader.py`](https://github.com/Khprateek/tonoplast/blob/main/src/tonoplast/ingestion/loader.py). Missing optional financial or date fields default transparently to `0.0` or blank with explicit warnings.
 
 ---
 
 ## Step 3: Export Your 5-Sheet Reconciliation Workbook
 
-Once uploaded, export an audit-ready `.xlsx` workbook in one click from **Tab 1**, **Tab 6**, or the API:
+Once uploaded, export an audit-ready `.xlsx` workbook in one click from **Tab 1**, the sidebar, or the API:
 
 ```bash
 curl -o tonoplast_reconciliation_pack.xlsx http://localhost:8000/api/v1/export/reconciliation

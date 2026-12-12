@@ -46,7 +46,11 @@ def test_uom_normalization_pack_and_weight_inversions() -> None:
 
 
 def test_supplier_sku_drift_and_jaro_winkler_resolution() -> None:
-    sku, method, conf = resolve_supplier_sku("6204ZZ", "ENG-BRG-6204-01")
+    sample_catalog = {
+        "6204ZZ": "ENG-BRG-6204-01",
+        "FBD6204ZZ": "ENG-BRG-6204-01",
+    }
+    sku, method, conf = resolve_supplier_sku("6204ZZ", "ENG-BRG-6204-01", catalog_map=sample_catalog)
     assert sku == "ENG-BRG-6204-01"
     assert method == "VENDOR_CATALOG_ALIAS"
     assert conf >= 0.90
@@ -56,7 +60,7 @@ def test_supplier_sku_drift_and_jaro_winkler_resolution() -> None:
     assert method_h == "HYPHEN_NORMALIZED"
 
     assert jaro_winkler_similarity("FBD6204Z", "FBD6204ZZ") >= 0.90
-    sku_jw, method_jw, conf_jw = resolve_supplier_sku("FBD6204Z", None)
+    sku_jw, method_jw, conf_jw = resolve_supplier_sku("FBD6204Z", None, catalog_map=sample_catalog)
     assert sku_jw == "ENG-BRG-6204-01"
     assert method_jw == "JARO_WINKLER_FUZZY"
     assert conf_jw >= 0.85
@@ -89,6 +93,53 @@ def test_supplier_sku_drift_and_jaro_winkler_resolution() -> None:
     assert conf_vndr >= 0.95
 
 
+def test_clean_workspace_does_not_leak_demo_sku_aliases(tmp_path) -> None:
+    """Core harmonizer must stay company-agnostic and not resolve sample auto-plant SKUs without a catalog."""
+    sku, method, conf = resolve_supplier_sku("6204ZZ", None)
+    assert sku == "6204ZZ"
+    assert method == "UNRESOLVED"
+    assert conf == 0.0
+
+    # Completely unrelated SKU against an open PO part number must stay UNRESOLVED rather than silently matching
+    bad_sku, bad_method, bad_conf = resolve_supplier_sku("TOTALLY-WRONG-WIDGET", "ENG-CRD-42CR-04")
+    assert bad_sku == "TOTALLY-WRONG-WIDGET"
+    assert bad_method == "UNRESOLVED"
+    assert bad_conf == 0.0
+
+    clean_client = TonoplastClient(data_dir=str(tmp_path), db_path=":memory:", demo_mode=False)
+    clean_client.ingest_table(
+        "ASN_LINES_RAW",
+        pd.DataFrame(
+            [
+                {
+                    "asn_line_id": "ASN-CLEAN-1",
+                    "asn_number": "ASN-1",
+                    "supplier_id": "SUP-A",
+                    "po_number_ref": "PO-999",
+                    "po_line_number_ref": 1,
+                    "raw_supplier_sku": "6204ZZ",
+                    "raw_shipped_qty": 10.0,
+                    "raw_shipped_uom": "EA",
+                    "raw_shipment_date": "2026-10-10",
+                    "raw_eta_date": "2026-10-12",
+                    "carrier_name": "Carrier",
+                    "vehicle_lorry_no": "N/A",
+                    "source_format": "CSV_UPLOAD",
+                    "legacy_etl_status": "PENDING_RECON",
+                    "anomaly_type": "SUPPLIER_DISPATCH_UPLOAD",
+                    "ingested_at": pd.Timestamp.now(),
+                }
+            ]
+        ),
+        persist_csv=False,
+    )
+    marts = clean_client.compute_analytical_marts()
+    row = marts["asn_lineage_mart"].iloc[0]
+    assert row["resolved_part_num"] == "6204ZZ"
+    assert row["sku_match_method"] == "UNRESOLVED"
+    clean_client.close()
+
+
 def test_adaptive_ngram_prefiltering_and_safety_fallback() -> None:
     m6_ngrams = extract_adaptive_ngrams("M6")
     assert "^M" in m6_ngrams
@@ -98,16 +149,17 @@ def test_adaptive_ngram_prefiltering_and_safety_fallback() -> None:
     brg_ngrams = extract_adaptive_ngrams("6204ZZ")
     assert {"620", "204", "04Z", "4ZZ", "^6", "Z$"}.issubset(brg_ngrams)
 
-    idx = build_ngram_inverted_index({"6204ZZ": "ENG-BRG-6204-01", "M6": "FAST-06-M"})
+    catalog = {"6204ZZ": "ENG-BRG-6204-01", "FBD6204ZZ": "ENG-BRG-6204-01", "M6": "FAST-06-M"}
+    idx = build_ngram_inverted_index(catalog)
     assert "6204ZZ" in idx["620"]
     assert "M6" in idx["^M"]
 
-    sku_fast, method_fast, conf_fast = resolve_supplier_sku("FBD6204Z", None)
+    sku_fast, method_fast, conf_fast = resolve_supplier_sku("FBD6204Z", None, catalog_map=catalog)
     assert sku_fast == "ENG-BRG-6204-01"
     assert method_fast == "JARO_WINKLER_FUZZY"
     assert conf_fast >= 0.85
 
-    sku_unseen, method_unseen, conf_unseen = resolve_supplier_sku("TOTALLY-UNSEEN-PART-XYZ", None)
+    sku_unseen, method_unseen, conf_unseen = resolve_supplier_sku("TOTALLY-UNSEEN-PART-XYZ", None, catalog_map=catalog)
     assert sku_unseen == "TOTALLY-UNSEEN-PART-XYZ"
     assert method_unseen == "UNRESOLVED"
     assert conf_unseen == 0.00
@@ -144,14 +196,14 @@ def test_blast_radius_analytical_marts(tmp_path) -> None:
 
     inv_df = marts["inventory_mart"]
     assert (inv_df["phantom_inventory_qty"] >= 0).all()
-    assert inv_df["phantom_inventory_value_inr"].sum() > 0
+    assert inv_df["phantom_inventory_value"].sum() > 0
 
     triage_df = marts["triage_queue"]
     assert len(triage_df) >= 10
     verdicts = set(triage_df["operational_verdict"].unique())
     assert {"CRITICAL_SHORT_SHIPMENT_EXPOSED", "FALSE_STARVATION_CLEARED_BY_UDF", "DUPLICATE_PAYLOAD_SUPPRESSED"}.issubset(verdicts)
 
-    initial_net_risk = float(marts["bom_risk_mart"]["revenue_at_risk_net_inr"].sum())
+    initial_net_risk = float(marts["bom_risk_mart"]["revenue_at_risk_net"].sum())
     assert initial_net_risk == pytest.approx(52_905_000.0, abs=0.01)
 
     client.approve_harmonization_override(
@@ -163,12 +215,12 @@ def test_blast_radius_analytical_marts(tmp_path) -> None:
         action="EXPEDITED_SHORTFALL_COVERED",
     )
     updated_marts = client.compute_analytical_marts()
-    updated_net_risk = float(updated_marts["bom_risk_mart"]["revenue_at_risk_net_inr"].sum())
+    updated_net_risk = float(updated_marts["bom_risk_mart"]["revenue_at_risk_net"].sum())
     assert updated_net_risk < initial_net_risk
 
     client.reset_planner_overrides()
     reset_marts = client.compute_analytical_marts()
-    assert float(reset_marts["bom_risk_mart"]["revenue_at_risk_net_inr"].sum()) == initial_net_risk
+    assert float(reset_marts["bom_risk_mart"]["revenue_at_risk_net"].sum()) == initial_net_risk
     client.close()
 
 
@@ -188,7 +240,7 @@ def test_multilevel_recursive_bom_explosion(tmp_path) -> None:
 def test_cryptographic_audit_trail_and_rollback(tmp_path) -> None:
     client = TonoplastClient(data_dir=str(tmp_path))
     marts = client.compute_analytical_marts()
-    initial_net_risk = float(marts["bom_risk_mart"]["revenue_at_risk_net_inr"].sum())
+    initial_net_risk = float(marts["bom_risk_mart"]["revenue_at_risk_net"].sum())
 
     client.approve_harmonization_override(
         asn_line_id="ASN-L-9011",
@@ -210,7 +262,7 @@ def test_cryptographic_audit_trail_and_rollback(tmp_path) -> None:
 
     client.revert_planner_override("ASN-L-9011", user="test_operator_1")
     reverted_marts = client.compute_analytical_marts()
-    assert float(reverted_marts["bom_risk_mart"]["revenue_at_risk_net_inr"].sum()) == initial_net_risk
+    assert float(reverted_marts["bom_risk_mart"]["revenue_at_risk_net"].sum()) == initial_net_risk
 
     audit_df_after, chain_valid_after = client.get_verified_audit_ledger()
     assert chain_valid_after is True
@@ -222,26 +274,32 @@ def test_cryptographic_audit_trail_and_rollback(tmp_path) -> None:
     client.close()
 
 
-def test_financial_roi_and_downtime_cost_engine(tmp_path) -> None:
-    client = TonoplastClient(data_dir=str(tmp_path))
+def test_exposure_summary_and_downtime_cost_engine(tmp_path, monkeypatch) -> None:
+    monkeypatch.delenv("TONOPLAST_FREIGHT_BASE", raising=False)
+    monkeypatch.delenv("TONOPLAST_FREIGHT_PER_KG", raising=False)
+    client = TonoplastClient(data_dir=str(tmp_path / "default_freight"))
     marts = client.compute_analytical_marts()
 
-    roi_mart = marts["financial_roi_mart"]
-    assert roi_mart["headline_roi_x"] >= 150.0
-    assert roi_mart["all_lines_roi_x"] >= 150.0
-    assert roi_mart["contribution_margin_roi_x"] >= 40.0
-    assert roi_mart["total_financial_roi_x"] >= 200.0
-    assert roi_mart["net_risk_inr"] > 50_000_000.0
-    assert roi_mart["total_idle_loss_inr"] > 20_000_000.0
-    assert roi_mart["total_stoppage_exposure_inr"] > 75_000_000.0
-    assert roi_mart["avoided_panic_freight_inr"] >= domain_config.AVOIDED_PANIC_FREIGHT_INR
-    assert roi_mart["contribution_margin_at_risk_inr"] == pytest.approx(
-        roi_mart["net_risk_inr"] * domain_config.EBITDA_MARGIN_RATIO, abs=0.01
+    summary = marts["financial_roi_mart"]
+    assert summary["net_exposure"] > 50_000_000.0
+    assert summary["plant_idle_cost"] > 20_000_000.0
+    assert summary["total_stoppage_exposure"] > 75_000_000.0
+    assert summary["estimated_expedite_cost"] == 0.0
+    assert summary["contribution_margin_at_risk"] == pytest.approx(
+        summary["net_exposure"] * domain_config.EBITDA_MARGIN_RATIO, abs=0.01
     )
-    assert roi_mart["unrecoverable_stoppage_exposure_inr"] == pytest.approx(
-        roi_mart["total_idle_loss_inr"] + roi_mart["contribution_margin_at_risk_inr"], abs=0.01
+    assert summary["unrecoverable_stoppage_exposure"] == pytest.approx(
+        summary["plant_idle_cost"] + summary["contribution_margin_at_risk"], abs=0.01
     )
     client.close()
+
+    # Optional freight tariffs apply only when explicitly configured
+    monkeypatch.setenv("TONOPLAST_FREIGHT_BASE", "1500")
+    monkeypatch.setenv("TONOPLAST_FREIGHT_PER_KG", "2.5")
+    client_with_freight = TonoplastClient(data_dir=str(tmp_path / "with_freight"))
+    summary_with_freight = client_with_freight.compute_analytical_marts()["financial_roi_mart"]
+    assert summary_with_freight["estimated_expedite_cost"] > 0.0
+    client_with_freight.close()
 
 
 def test_multiline_po_cartesian_join_isolation(tmp_path) -> None:
@@ -258,7 +316,7 @@ def test_multiline_po_cartesian_join_isolation(tmp_path) -> None:
                 "internal_part_num": "ENG-CRD-42CR-04",
                 "ordered_qty": 100.0,
                 "ordered_uom": "EA",
-                "unit_price_inr": 420.0,
+                "unit_price": 420.0,
                 "order_date": "2026-10-01",
                 "promised_delivery_date": "2026-10-12",
                 "po_line_status": "OPEN",
@@ -271,7 +329,7 @@ def test_multiline_po_cartesian_join_isolation(tmp_path) -> None:
                 "internal_part_num": "ENG-BLT-M12-109",
                 "ordered_qty": 500.0,
                 "ordered_uom": "EA",
-                "unit_price_inr": 45.0,
+                "unit_price": 45.0,
                 "order_date": "2026-10-01",
                 "promised_delivery_date": "2026-10-12",
                 "po_line_status": "OPEN",
@@ -382,15 +440,15 @@ def test_telemetry_and_query_profiler(tmp_path) -> None:
 def test_what_if_scenario_simulation_additive_waterfall(tmp_path) -> None:
     client = TonoplastClient(data_dir=str(tmp_path))
     null_sim = client.compute_simulation_marts(0, 0.0, 1.0)
-    assert null_sim["delta_net_risk_inr"] == 0.0
-    assert null_sim["delta_total_exposure_inr"] == 0.0
+    assert null_sim["delta_net_exposure"] == 0.0
+    assert null_sim["delta_total_exposure"] == 0.0
     assert null_sim["delta_min_hours_to_halt"] == 0.0
 
     shock_sim = client.compute_simulation_marts(3, 0.20, 1.25)
-    base_net = shock_sim["baseline"]["financial_roi_mart"]["net_risk_inr"]
-    sim_net = shock_sim["simulated"]["financial_roi_mart"]["net_risk_inr"]
+    base_net = shock_sim["baseline"]["financial_roi_mart"]["net_exposure"]
+    sim_net = shock_sim["simulated"]["financial_roi_mart"]["net_exposure"]
     assert sim_net > base_net
-    assert shock_sim["delta_net_risk_inr"] > 0
+    assert shock_sim["delta_net_exposure"] > 0
 
     wf = shock_sim["waterfall_data"]
     assert len(wf) == 5
@@ -408,13 +466,13 @@ def test_duckdb_simulation_parameters_are_session_isolated(tmp_path) -> None:
     b.connect()
     b._schema_bootstrapped = True
 
-    base_b = b.compute_analytical_marts()["financial_roi_mart"]["net_risk_inr"]
-    shock_a = a.compute_analytical_marts(3, 0.2, 1.2)["financial_roi_mart"]["net_risk_inr"]
+    base_b = b.compute_analytical_marts()["financial_roi_mart"]["net_exposure"]
+    shock_a = a.compute_analytical_marts(3, 0.2, 1.2)["financial_roi_mart"]["net_exposure"]
     assert shock_a != pytest.approx(base_b)
 
     # Connection B's session variable isolates its view read from Connection A's scenario
     b.conn.execute(f"SET VARIABLE tonoplast_session_id = '{b.session_id}'")
-    rows = b._fetch_df(f"SELECT SUM(revenue_at_risk_net_inr) AS n FROM {b.schema}.vw_bom_line_starvation_risk")
+    rows = b._fetch_df(f"SELECT SUM(revenue_at_risk_net) AS n FROM {b.schema}.vw_bom_line_starvation_risk")
     assert float(rows.iloc[0]["n"]) == pytest.approx(base_b, abs=0.01)
     a.close()
     b.close()
@@ -511,5 +569,5 @@ def test_catalog_and_schema_same_name_qualification(tmp_path) -> None:
     assert mode == "DUCKDB_EMBEDDED"
     assert client.sql_schema == "tonoplast"
     marts = client.compute_analytical_marts()
-    assert marts["financial_roi_mart"]["net_risk_inr"] == pytest.approx(52_905_000.0, abs=0.01)
+    assert marts["financial_roi_mart"]["net_exposure"] == pytest.approx(52_905_000.0, abs=0.01)
     client.close()
