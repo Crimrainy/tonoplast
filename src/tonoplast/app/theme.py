@@ -637,14 +637,178 @@ def safe_float(val: Any) -> float:
         return 0.0
 
 
+def _symbol_prefix(symbol: str) -> str:
+    """Attach a space after alphabetic prefixes (e.g., 'Rs ') but not punctuation symbols ('$')."""
+    sym = str(symbol or "").strip()
+    if not sym:
+        return ""
+    if any(ch.isalpha() for ch in sym):
+        return f"{sym} "
+    return sym
+
+
+def _use_indian_scale(workspace: Any | None = None) -> bool:
+    from tonoplast.engine.domain_config import WorkspaceConfig
+
+    ws = workspace or WorkspaceConfig.from_env()
+    fmt = str(getattr(ws, "number_format", "auto")).lower()
+    if fmt == "indian":
+        return True
+    if fmt == "compact":
+        return False
+    return str(getattr(ws, "currency_code", "INR")).upper() == "INR"
+
+
+def currency_scale_unit(workspace: Any | None = None) -> tuple[str, float, str]:
+    """Return (axis_suffix, divisor, symbol) matching the active workspace currency/locale."""
+    from tonoplast.engine.domain_config import WorkspaceConfig
+
+    ws = workspace or WorkspaceConfig.from_env()
+    symbol = str(getattr(ws, "currency_symbol", "Rs"))
+    if _use_indian_scale(ws):
+        return "Cr", 10_000_000.0, symbol
+    return "M", 1_000_000.0, symbol
+
+
+def format_currency(amount: Any, workspace: Any | None = None) -> str:
+    """Format numeric monetary values using workspace currency symbol and locale notation."""
+    from tonoplast.engine.domain_config import WorkspaceConfig
+
+    ws = workspace or WorkspaceConfig.from_env()
+    val = safe_float(amount)
+    sign = "-" if val < 0 else ""
+    abs_val = abs(val)
+    prefix = _symbol_prefix(getattr(ws, "currency_symbol", "Rs"))
+
+    if _use_indian_scale(ws):
+        if abs_val >= 10_000_000:
+            return f"{sign}{prefix}{abs_val / 10_000_000:.2f} Cr"
+        if abs_val >= 100_000:
+            return f"{sign}{prefix}{abs_val / 100_000:.2f} L"
+        return f"{sign}{prefix}{abs_val:,.0f}"
+
+    if abs_val >= 1_000_000_000:
+        return f"{sign}{prefix}{abs_val / 1_000_000_000:.2f} B"
+    if abs_val >= 1_000_000:
+        return f"{sign}{prefix}{abs_val / 1_000_000:.2f} M"
+    return f"{sign}{prefix}{abs_val:,.0f}"
+
+
+def summarize_workspace_metrics(marts: dict | None, client: Any = None) -> dict[str, Any]:
+    """Compute live operational counts and currency totals from DuckDB marts without hardcoded numbers."""
+    from tonoplast.engine.domain_config import HOT_SHOT_BENCHMARK_FREIGHT_INR, PLANNING_HORIZON_HOURS
+
+    m = marts or {}
+    inv_df = m.get("inventory_mart", pd.DataFrame())
+    bom_df = m.get("bom_risk_mart", pd.DataFrame())
+    triage_df = m.get("triage_queue", pd.DataFrame())
+    roi = m.get("financial_roi_mart", {}) or {}
+    sched_df = (
+        client.tables.get("PRODUCTION_SCHEDULES", pd.DataFrame())
+        if client is not None and hasattr(client, "tables")
+        else pd.DataFrame()
+    )
+
+    if len(sched_df) > 0:
+        sched_units_ser = pd.to_numeric(sched_df["planned_output_units"], errors="coerce").fillna(0.0)
+        sched_val_ser = pd.to_numeric(sched_df["finished_unit_value_inr"], errors="coerce").fillna(0.0)
+        scheduled_units = int(sched_units_ser.sum())
+        scheduled_value = float((sched_units_ser * sched_val_ser).sum())
+    else:
+        scheduled_units = 0
+        scheduled_value = float(roi.get("total_scheduled_value_inr", 0.0))
+
+    if len(sched_df) > 0 and "assembly_line_id" in sched_df.columns:
+        total_lines = int(sched_df["assembly_line_id"].nunique())
+    elif len(bom_df) > 0 and "assembly_line_id" in bom_df.columns:
+        total_lines = int(bom_df["assembly_line_id"].nunique())
+    else:
+        total_lines = 0
+
+    if len(bom_df) > 0:
+        leg_risk_ser = pd.to_numeric(bom_df["revenue_at_risk_legacy_inr"], errors="coerce").fillna(0.0)
+        net_risk_ser = pd.to_numeric(bom_df["revenue_at_risk_net_inr"], errors="coerce").fillna(0.0)
+        def_ser = pd.to_numeric(bom_df["true_net_deficit_qty"], errors="coerce").fillna(0.0)
+        leg_hrs_ser = pd.to_numeric(bom_df["hours_to_starvation_legacy"], errors="coerce").dropna()
+        net_hrs_ser = pd.to_numeric(bom_df["hours_to_starvation_harmonized"], errors="coerce").dropna()
+
+        legacy_risk_val = float(leg_risk_ser.sum())
+        actual_net_risk_val = float(net_risk_ser.sum())
+        lines_legacy_at_risk = int(bom_df.loc[leg_risk_ser > 0, "assembly_line_id"].nunique())
+        net_at_risk_lines = sorted(str(x) for x in bom_df.loc[net_risk_ser > 0, "assembly_line_id"].dropna().unique())
+        deficit_parts_count = int((def_ser > 0).sum())
+        deficit_lines_count = int(bom_df.loc[def_ser > 0, "assembly_line_id"].nunique())
+        earliest_legacy_hrs = float(leg_hrs_ser.min()) if len(leg_hrs_ser) > 0 else PLANNING_HORIZON_HOURS
+        earliest_net_hrs = float(net_hrs_ser.min()) if len(net_hrs_ser) > 0 else PLANNING_HORIZON_HOURS
+    else:
+        legacy_risk_val = 0.0
+        actual_net_risk_val = 0.0
+        lines_legacy_at_risk = 0
+        net_at_risk_lines = []
+        deficit_parts_count = 0
+        deficit_lines_count = 0
+        earliest_legacy_hrs = PLANNING_HORIZON_HOURS
+        earliest_net_hrs = PLANNING_HORIZON_HOURS
+
+    cleared_val = max(0.0, legacy_risk_val - actual_net_risk_val)
+
+    if len(triage_df) > 0:
+        triage_net_ser = pd.to_numeric(triage_df["revenue_at_risk_net_inr"], errors="coerce").fillna(0.0)
+        quarantined_count = len(triage_df)
+        active_threats_count = int((triage_net_ser > 0).sum())
+        cleared_udf_count = int(
+            triage_df["operational_verdict"].isin(
+                ["FALSE_STARVATION_CLEARED_BY_UDF", "HARMONIZED_BUFFER_RESTORED"]
+            ).sum()
+        )
+        non_threat_count = max(0, quarantined_count - active_threats_count)
+    else:
+        quarantined_count = 0
+        active_threats_count = 0
+        cleared_udf_count = 0
+        non_threat_count = 0
+
+    if len(inv_df) > 0:
+        phantom_val = float(pd.to_numeric(inv_df["phantom_inventory_value_inr"], errors="coerce").fillna(0.0).sum())
+        phantom_units = int(pd.to_numeric(inv_df["phantom_inventory_qty"], errors="coerce").fillna(0.0).sum())
+    else:
+        phantom_val = 0.0
+        phantom_units = 0
+
+    return {
+        "scheduled_units": scheduled_units,
+        "scheduled_value": scheduled_value,
+        "total_lines": total_lines,
+        "lines_legacy_at_risk": lines_legacy_at_risk,
+        "net_at_risk_lines": net_at_risk_lines,
+        "secured_lines": max(0, total_lines - len(net_at_risk_lines)),
+        "deficit_parts_count": deficit_parts_count,
+        "deficit_lines_count": deficit_lines_count,
+        "earliest_legacy_hrs": earliest_legacy_hrs,
+        "earliest_net_hrs": earliest_net_hrs,
+        "quarantined_count": quarantined_count,
+        "active_threats_count": active_threats_count,
+        "cleared_udf_count": cleared_udf_count,
+        "non_threat_count": non_threat_count,
+        "legacy_risk_val": legacy_risk_val,
+        "actual_net_risk_val": actual_net_risk_val,
+        "cleared_val": cleared_val,
+        "phantom_val": phantom_val,
+        "phantom_units": phantom_units,
+        "legacy_panic_freight_val": float(quarantined_count) * HOT_SHOT_BENCHMARK_FREIGHT_INR,
+    }
+
+
 def format_inr_crore_lakh(amount_inr: Any) -> str:
     """Format numeric Indian Rupee amounts into Cr / L / Rs notation."""
     val = safe_float(amount_inr)
-    if val >= 10_000_000:
-        return f"Rs {val / 10_000_000:.2f} Cr"
-    if val >= 100_000:
-        return f"Rs {val / 100_000:.2f} L"
-    return f"Rs {val:,.0f}"
+    sign = "-" if val < 0 else ""
+    abs_val = abs(val)
+    if abs_val >= 10_000_000:
+        return f"{sign}Rs {abs_val / 10_000_000:.2f} Cr"
+    if abs_val >= 100_000:
+        return f"{sign}Rs {abs_val / 100_000:.2f} L"
+    return f"{sign}Rs {abs_val:,.0f}"
 
 
 def apply_tonoplast_theme(fig: go.Figure, height: int = 400) -> go.Figure:

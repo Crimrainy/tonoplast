@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 import streamlit as st
 
-from tonoplast.data_generator.generate_all import generate_dataset
 from tonoplast.engine import TonoplastClient
 
 
@@ -13,7 +12,8 @@ def render_sidebar(client: TonoplastClient, marts: dict, project_root: Path | No
     """Renders the sidebar with branding, engine telemetry, and sample dataset actions."""
     if project_root is None:
         project_root = Path(__file__).resolve().parents[4]
-    logo_path = project_root / "assets" / "logo.png"
+    logo_white = project_root / "assets" / "logo_white.png"
+    logo_path = logo_white if logo_white.exists() else (project_root / "assets" / "logo.png")
     if logo_path.exists():
         st.sidebar.image(str(logo_path), width=52)
     st.sidebar.markdown(
@@ -78,13 +78,15 @@ def render_sidebar(client: TonoplastClient, marts: dict, project_root: Path | No
     )
 
     if st.sidebar.button("⚡ Load Demo Batch (500 Rows)", use_container_width=True):
-        client.tables = generate_dataset(output_dir=str(client.data_dir), extra_asns=480)
-        client.bootstrap_schema_and_data()
+        client.load_demo_dataset(extra_asns=480)
         st.rerun()
 
     if st.sidebar.button("🚀 Stress Test Batch (5,000 Rows)", use_container_width=True):
-        client.tables = generate_dataset(output_dir=str(client.data_dir), extra_asns=4982)
-        client.bootstrap_schema_and_data()
+        client.load_demo_dataset(extra_asns=4982)
+        st.rerun()
+
+    if st.sidebar.button("🧹 Clear Workspace (Empty Plant)", use_container_width=True):
+        client.clear_workspace(delete_csvs=True)
         st.rerun()
 
     if st.sidebar.button("↩️ Reset All Overrides", use_container_width=True):

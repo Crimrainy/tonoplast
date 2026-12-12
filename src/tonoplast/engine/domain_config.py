@@ -10,19 +10,72 @@ import os
 from dataclasses import dataclass
 
 
+def parse_bool_env(raw: str | None, default: bool = True) -> bool:
+    """Parse boolean environment flags consistently across CLI, API, and UI."""
+    if raw is None or not str(raw).strip():
+        return default
+    normalized = str(raw).strip().lower()
+    if normalized in {"0", "false", "no", "n", "off"}:
+        return False
+    if normalized in {"1", "true", "yes", "y", "on"}:
+        return True
+    return default
+
+
+DEFAULT_CURRENCY_SYMBOLS: dict[str, str] = {
+    "INR": "Rs",
+    "USD": "$",
+    "EUR": "€",
+    "GBP": "£",
+    "JPY": "¥",
+    "AED": "AED",
+    "SGD": "S$",
+}
+
+
+def resolve_currency_symbol(currency_code: str, raw_symbol: str | None = None) -> str:
+    """Resolve display currency symbol, respecting explicit env override first."""
+    if raw_symbol is not None and str(raw_symbol).strip():
+        return str(raw_symbol).strip()
+    code = str(currency_code or "INR").strip().upper()
+    return DEFAULT_CURRENCY_SYMBOLS.get(code, code)
+
+
 @dataclass(frozen=True)
 class WorkspaceConfig:
     """Tenant/plant runtime configuration loaded from environment variables."""
 
     facility_name: str = os.getenv("TONOPLAST_FACILITY_NAME", "Demo Plant-1 • Assembly Operations")
     planner_role: str = os.getenv("TONOPLAST_PLANNER_ROLE", "Inbound Materials & Line-Feed Planner")
-    currency_code: str = os.getenv("TONOPLAST_CURRENCY_CODE", "INR")
-    currency_symbol: str = os.getenv("TONOPLAST_CURRENCY_SYMBOL", "Rs")
+    currency_code: str = os.getenv("TONOPLAST_CURRENCY_CODE", "INR").strip().upper()
+    currency_symbol: str = resolve_currency_symbol(
+        os.getenv("TONOPLAST_CURRENCY_CODE", "INR"),
+        os.getenv("TONOPLAST_CURRENCY_SYMBOL"),
+    )
+    timezone: str = os.getenv("TONOPLAST_TIMEZONE", "UTC")
+    number_format: str = os.getenv("TONOPLAST_NUMBER_FORMAT", "auto").strip().lower()
     db_path: str = os.getenv("TONOPLAST_DB_PATH", ":memory:")
     schema_name: str = os.getenv("TONOPLAST_SCHEMA", "tonoplast")
+    demo_mode: bool = parse_bool_env(os.getenv("TONOPLAST_DEMO_MODE"), default=True)
+
+    @classmethod
+    def from_env(cls) -> "WorkspaceConfig":
+        """Build a fresh WorkspaceConfig snapshot from current process env vars."""
+        code = os.getenv("TONOPLAST_CURRENCY_CODE", "INR").strip().upper() or "INR"
+        return cls(
+            facility_name=os.getenv("TONOPLAST_FACILITY_NAME", "Demo Plant-1 • Assembly Operations"),
+            planner_role=os.getenv("TONOPLAST_PLANNER_ROLE", "Inbound Materials & Line-Feed Planner"),
+            currency_code=code,
+            currency_symbol=resolve_currency_symbol(code, os.getenv("TONOPLAST_CURRENCY_SYMBOL")),
+            timezone=os.getenv("TONOPLAST_TIMEZONE", "UTC"),
+            number_format=os.getenv("TONOPLAST_NUMBER_FORMAT", "auto").strip().lower() or "auto",
+            db_path=os.getenv("TONOPLAST_DB_PATH", ":memory:"),
+            schema_name=os.getenv("TONOPLAST_SCHEMA", "tonoplast"),
+            demo_mode=parse_bool_env(os.getenv("TONOPLAST_DEMO_MODE"), default=True),
+        )
 
 
-DEFAULT_WORKSPACE = WorkspaceConfig()
+DEFAULT_WORKSPACE = WorkspaceConfig.from_env()
 
 
 # ==============================================================================

@@ -207,6 +207,150 @@ TABLE_SCHEMAS: Dict[str, Dict[str, Any]] = {
     },
 }
 
+TEMPLATE_TABLE_ORDER: Tuple[str, ...] = (
+    "ITEM_MASTER",
+    "SUPPLIER_MASTER",
+    "SUPPLIER_CATALOG_CROSS_REF",
+    "BILL_OF_MATERIALS",
+    "WAREHOUSE_INVENTORY_LEDGER",
+    "PURCHASE_ORDER_LINES",
+    "PRODUCTION_SCHEDULES",
+    "ASN_LINES_RAW",
+)
+
+TABLE_DESCRIPTIONS: Dict[str, str] = {
+    "ITEM_MASTER": "Canonical internal SKUs, base UOMs, standard pack sizes, unit weights, and costs.",
+    "SUPPLIER_MASTER": "Vendor directory, tier levels, date formats (DD/MM/YYYY vs MM/DD/YYYY), and OTD baseline.",
+    "SUPPLIER_CATALOG_CROSS_REF": "Optional mapping from vendor catalog aliases to canonical internal part numbers.",
+    "BILL_OF_MATERIALS": "Single- or multi-level parent-to-component BOM structure with scrap allowance.",
+    "WAREHOUSE_INVENTORY_LEDGER": "Physical WMS cycle counts vs ERP book balances, allocations, and QA quarantine holds.",
+    "PURCHASE_ORDER_LINES": "Open commercial PO lines used to validate inbound ASN quantities and unit prices.",
+    "PRODUCTION_SCHEDULES": "Active production/assembly schedules driving gross burn rate and stoppage exposure.",
+    "ASN_LINES_RAW": "Raw inbound supplier dispatch notices (ASNs) queued for SKU/UOM/date harmonization.",
+}
+
+_NUMERIC_COLUMNS_BY_TABLE: Dict[str, Tuple[str, ...]] = {
+    "ASN_LINES_RAW": ("raw_shipped_qty",),
+    "PURCHASE_ORDER_LINES": ("ordered_qty", "unit_price_inr"),
+    "PRODUCTION_SCHEDULES": ("planned_output_units", "finished_unit_value_inr", "downtime_burn_rate_inr_hr"),
+    "BILL_OF_MATERIALS": ("qty_per_assembly", "scrap_allowance_pct"),
+    "ITEM_MASTER": (
+        "standard_pack_size_ea",
+        "unit_weight_kg",
+        "standard_cost_inr",
+        "safety_stock_qty",
+        "planned_lead_time_days",
+    ),
+    "SUPPLIER_MASTER": ("historical_otd_rate", "avg_lead_time_drift_days"),
+    "SUPPLIER_CATALOG_CROSS_REF": ("mapping_confidence",),
+    "WAREHOUSE_INVENTORY_LEDGER": (
+        "erp_system_on_hand_qty",
+        "wms_physical_counted_qty",
+        "allocated_to_prod_qty",
+        "quality_hold_qty",
+    ),
+}
+
+_INT_COLUMNS_BY_TABLE: Dict[str, Tuple[str, ...]] = {
+    "ASN_LINES_RAW": ("po_line_number_ref",),
+    "PURCHASE_ORDER_LINES": ("line_number",),
+    "BILL_OF_MATERIALS": ("bom_level",),
+}
+
+_TEMPLATE_EXAMPLE_ROWS: Dict[str, Dict[str, Any]] = {
+    "ITEM_MASTER": {
+        "internal_part_num": "PART-001",
+        "part_description": "Deep Groove Ball Bearing 6204",
+        "part_category": "MECHANICAL",
+        "base_uom": "EA",
+        "standard_pack_size_ea": 100.0,
+        "unit_weight_kg": 0.12,
+        "standard_cost_inr": 250.0,
+        "safety_stock_qty": 500.0,
+        "planned_lead_time_days": 7.0,
+        "criticality_class": "A",
+    },
+    "SUPPLIER_MASTER": {
+        "supplier_id": "SUP-001",
+        "supplier_name": "Precision Components Pvt Ltd",
+        "tier_level": "TIER_1",
+        "industrial_cluster": "WEST",
+        "state_code": "MH",
+        "integration_channel": "CSV_UPLOAD",
+        "default_date_format": "YYYY-MM-DD",
+        "historical_otd_rate": 0.92,
+        "avg_lead_time_drift_days": 1.0,
+    },
+    "SUPPLIER_CATALOG_CROSS_REF": {
+        "cross_ref_id": "XREF-0001",
+        "supplier_id": "SUP-001",
+        "supplier_part_num": "6204ZZ-BOX",
+        "clean_supplier_part_num": "6204ZZBOX",
+        "internal_part_num": "PART-001",
+        "mapping_confidence": 0.98,
+        "is_active": True,
+    },
+    "BILL_OF_MATERIALS": {
+        "bom_id": "BOM-0001",
+        "parent_part_num": "ASSY-MOTOR-01",
+        "component_part_num": "PART-001",
+        "qty_per_assembly": 2.0,
+        "scrap_allowance_pct": 0.02,
+        "bom_level": 1,
+        "assembly_station_code": "LINE-1",
+    },
+    "WAREHOUSE_INVENTORY_LEDGER": {
+        "ledger_id": "INV-0001",
+        "facility_code": "PLANT-1-STORE",
+        "storage_bin_id": "BIN-A01",
+        "internal_part_num": "PART-001",
+        "erp_system_on_hand_qty": 1000.0,
+        "wms_physical_counted_qty": 950.0,
+        "allocated_to_prod_qty": 200.0,
+        "quality_hold_qty": 50.0,
+    },
+    "PURCHASE_ORDER_LINES": {
+        "po_line_id": "PO-LINE-0001",
+        "po_number": "PO-2026-0001",
+        "line_number": 1,
+        "supplier_id": "SUP-001",
+        "internal_part_num": "PART-001",
+        "ordered_qty": 1000.0,
+        "ordered_uom": "EA",
+        "unit_price_inr": 250.0,
+        "order_date": "2026-10-01",
+        "promised_delivery_date": "2026-10-12",
+        "po_line_status": "OPEN",
+    },
+    "PRODUCTION_SCHEDULES": {
+        "schedule_id": "SCH-0001",
+        "assembly_line_id": "LINE-1",
+        "assembly_line_name": "Main Assembly Line 1",
+        "parent_part_num": "ASSY-MOTOR-01",
+        "planned_output_units": 500.0,
+        "finished_unit_value_inr": 25000.0,
+        "downtime_burn_rate_inr_hr": 500000.0,
+        "schedule_status": "SCHEDULED_ACTIVE",
+    },
+    "ASN_LINES_RAW": {
+        "asn_line_id": "ASN-LINE-0001",
+        "asn_number": "ASN-2026-0001",
+        "supplier_id": "SUP-001",
+        "po_number_ref": "PO-2026-0001",
+        "po_line_number_ref": 1,
+        "raw_supplier_sku": "6204ZZ-BOX",
+        "raw_shipped_qty": 10.0,
+        "raw_shipped_uom": "BOX_100",
+        "raw_shipment_date": "2026-10-10",
+        "raw_eta_date": "2026-10-12",
+        "carrier_name": "BlueDart Freight",
+        "vehicle_lorry_no": "MH-12-AB-1234",
+        "source_format": "CSV_UPLOAD",
+        "legacy_etl_status": "QUARANTINED",
+        "anomaly_type": "SKU_DRIFT_AND_UOM_BOX",
+    },
+}
+
 
 @dataclass
 class IngestionReport:
@@ -281,6 +425,13 @@ def auto_map_columns(
     return mapped_df, rename_map
 
 
+def _coerce_numeric_series(series: pd.Series, default: float = 0.0) -> pd.Series:
+    return pd.to_numeric(
+        series.astype(str).str.replace(",", "", regex=False).str.strip(),
+        errors="coerce",
+    ).fillna(default)
+
+
 def validate_and_prepare_table(
     raw_df: pd.DataFrame,
     target_table: str,
@@ -292,7 +443,8 @@ def validate_and_prepare_table(
         raise ValueError(f"Unsupported target table '{target_table}'")
 
     schema = TABLE_SCHEMAS[table_key]
-    df, rename_map = auto_map_columns(raw_df, table_key, explicit_mapping=explicit_mapping)
+    non_empty_raw = raw_df.dropna(how="all")
+    df, rename_map = auto_map_columns(non_empty_raw, table_key, explicit_mapping=explicit_mapping)
     missing = [col for col in schema["required"] if col not in df.columns]
     warnings: List[str] = []
 
@@ -304,6 +456,16 @@ def validate_and_prepare_table(
             missing_required=missing,
             warnings=[f"Missing required column(s): {', '.join(missing)}"],
             dataframe=pd.DataFrame(),
+        )
+
+    if len(df) == 0:
+        return IngestionReport(
+            table_name=table_key,
+            rows_loaded=0,
+            mapped_columns=rename_map,
+            missing_required=[],
+            warnings=["Uploaded file contains headers only (0 non-empty data rows)."],
+            dataframe=df,
         )
 
     for col, default_val in schema["defaults"].items():
@@ -320,11 +482,15 @@ def validate_and_prepare_table(
             else:
                 df[col] = df[col].fillna(default_val)
 
+    for num_col in _NUMERIC_COLUMNS_BY_TABLE.get(table_key, ()):
+        if num_col in df.columns:
+            df[num_col] = _coerce_numeric_series(df[num_col], default=0.0)
+
+    for int_col in _INT_COLUMNS_BY_TABLE.get(table_key, ()):
+        if int_col in df.columns:
+            df[int_col] = _coerce_numeric_series(df[int_col], default=1.0).astype(int)
+
     if table_key == "ASN_LINES_RAW":
-        df["raw_shipped_qty"] = pd.to_numeric(
-            df["raw_shipped_qty"].astype(str).str.replace(",", "").str.strip(), errors="coerce"
-        ).fillna(0.0)
-        df["po_line_number_ref"] = pd.to_numeric(df["po_line_number_ref"], errors="coerce").fillna(1).astype(int)
         df["raw_supplier_sku"] = df["raw_supplier_sku"].astype(str).str.strip()
         df["raw_shipped_uom"] = df["raw_shipped_uom"].astype(str).str.strip().str.upper()
 
@@ -339,13 +505,6 @@ def validate_and_prepare_table(
             )
 
     if table_key == "WAREHOUSE_INVENTORY_LEDGER":
-        for num_col in (
-            "erp_system_on_hand_qty",
-            "wms_physical_counted_qty",
-            "allocated_to_prod_qty",
-            "quality_hold_qty",
-        ):
-            df[num_col] = pd.to_numeric(df[num_col], errors="coerce").fillna(0.0)
         if (df["erp_system_on_hand_qty"] == 0).all() and (df["wms_physical_counted_qty"] > 0).any():
             df["erp_system_on_hand_qty"] = df["wms_physical_counted_qty"]
             warnings.append("erp_system_on_hand_qty defaulted to wms_physical_counted_qty.")
@@ -358,3 +517,75 @@ def validate_and_prepare_table(
         warnings=warnings,
         dataframe=df,
     )
+
+
+def get_template_columns(table_name: str) -> List[str]:
+    """Return ordered canonical column names for generating a blank upload template."""
+    table_key = table_name.upper()
+    if table_key not in TABLE_SCHEMAS:
+        raise ValueError(f"Unsupported target table '{table_name}'")
+    schema = TABLE_SCHEMAS[table_key]
+    ordered: List[str] = []
+    for col in (*schema["required"], *schema["aliases"].keys()):
+        if col not in ordered:
+            ordered.append(col)
+    return ordered
+
+
+def get_template_dataframe(table_name: str, include_example_row: bool = False) -> pd.DataFrame:
+    """Build a blank (or 1-row example) DataFrame using canonical template column headers."""
+    table_key = table_name.upper()
+    cols = get_template_columns(table_key)
+    if include_example_row and table_key in _TEMPLATE_EXAMPLE_ROWS:
+        example = _TEMPLATE_EXAMPLE_ROWS[table_key]
+        row = {col: example.get(col, "") for col in cols}
+        return pd.DataFrame([row], columns=cols)
+    return pd.DataFrame(columns=cols)
+
+
+def export_table_template(
+    table_name: str,
+    fmt: str = "csv",
+    include_example_row: bool = False,
+) -> Tuple[bytes, str, str]:
+    """Serialize a blank or example upload template for one table as CSV or XLSX bytes."""
+    table_key = table_name.upper()
+    ext = fmt.lower().lstrip(".")
+    df = get_template_dataframe(table_key, include_example_row=include_example_row)
+
+    if ext == "csv":
+        return (
+            df.to_csv(index=False).encode("utf-8"),
+            f"{table_key.lower()}_template.csv",
+            "text/csv",
+        )
+    if ext == "xlsx":
+        buf = BytesIO()
+        with pd.ExcelWriter(buf, engine="openpyxl") as writer:
+            df.to_excel(writer, sheet_name=table_key, index=False)
+        return (
+            buf.getvalue(),
+            f"{table_key.lower()}_template.xlsx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+    raise ValueError(f"Unsupported template format '{fmt}'. Expected 'csv' or 'xlsx'.")
+
+
+def export_all_templates_xlsx(include_example_rows: bool = False) -> bytes:
+    """Build a multi-sheet XLSX starter workbook covering all 8 Tonoplast ingestion tables."""
+    guide_rows = [
+        {
+            "upload_order": idx + 1,
+            "target_table": tbl,
+            "required_columns": ", ".join(TABLE_SCHEMAS[tbl]["required"]),
+            "purpose": TABLE_DESCRIPTIONS.get(tbl, ""),
+        }
+        for idx, tbl in enumerate(TEMPLATE_TABLE_ORDER)
+    ]
+    buf = BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as writer:
+        pd.DataFrame(guide_rows).to_excel(writer, sheet_name="00_UPLOAD_GUIDE", index=False)
+        for tbl in TEMPLATE_TABLE_ORDER:
+            df = get_template_dataframe(tbl, include_example_row=include_example_rows)
+            df.to_excel(writer, sheet_name=tbl, index=False)
+    return buf.getvalue()

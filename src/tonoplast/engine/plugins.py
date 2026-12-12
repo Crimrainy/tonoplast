@@ -72,6 +72,7 @@ class PluginRegistry:
     connectors: Dict[str, ConnectorPlugin] = field(default_factory=dict)
     auth_provider: AuthProvider = field(default_factory=DefaultLocalAuthProvider)
     notification_sinks: List[NotificationSink] = field(default_factory=list)
+    discovered_plugins: List[str] = field(default_factory=list)
 
     def register_connector(self, connector: ConnectorPlugin) -> None:
         self.connectors[connector.name] = connector
@@ -93,6 +94,8 @@ class PluginRegistry:
                 plugin_init = ep.load()
                 plugin_init(self)
                 loaded.append(ep.name)
+                if ep.name not in self.discovered_plugins:
+                    self.discovered_plugins.append(ep.name)
         except Exception:
             pass
         return loaded

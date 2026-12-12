@@ -13,6 +13,7 @@ Provides an A/B inspector comparing legacy gate rejections vs Tonoplast Guard:
 
 from __future__ import annotations
 
+from typing import Any
 import streamlit as st
 
 from tonoplast.app.theme import (
@@ -20,6 +21,8 @@ from tonoplast.app.theme import (
     COLOR_BRAND_SOFT,
     COLOR_DANGER,
     COLOR_TEXT_SECONDARY,
+    format_currency,
+    summarize_workspace_metrics,
 )
 
 MODE_LEGACY = "ERP Baseline"
@@ -36,7 +39,7 @@ def activate_legacy_mode() -> None:
     st.session_state["engine_perspective_mode"] = MODE_LEGACY
 
 
-def render_perspective_switcher() -> str:
+def render_perspective_switcher(marts: dict | None = None, client: Any = None) -> str:
     """Renders the executive perspective switcher bar matching the Tonoplast design spec.
 
     Defaults to ERP Baseline so viewers immediately witness the legacy crisis
@@ -273,9 +276,37 @@ def render_perspective_switcher() -> str:
     )
 
     is_tonoplast = (selected_mode == MODE_TONOPLAST)
+    stats = summarize_workspace_metrics(marts, client)
+    q_cnt = stats["quarantined_count"]
+    cleared_cnt = stats["non_threat_count"]
+    lines_total = stats["total_lines"]
+    lines_legacy_risk = stats["lines_legacy_at_risk"]
+    earliest_legacy_hrs = stats["earliest_legacy_hrs"]
+    net_risk_lines = stats["net_at_risk_lines"]
+    at_risk_line_label = ", ".join(net_risk_lines) if net_risk_lines else "none"
+    net_risk_fmt = format_currency(stats["actual_net_risk_val"])
+    cleared_val_fmt = format_currency(stats["cleared_val"])
+    secured_cnt = stats["secured_lines"]
 
     # Informational Slim Alert Strip with Expandable Diagnostic Drawer
     if not is_tonoplast:
+        if q_cnt == 0 and lines_total == 0:
+            legacy_summary = "No active inbound ASNs or production schedules loaded yet."
+            legacy_detail = (
+                "Upload your operational CSV/Excel sheets in Tab <b>6. Data Import &amp; SQL</b> or load a demo batch "
+                "from the sidebar to inspect gate quarantine rejections versus harmonized stock."
+            )
+        else:
+            legacy_summary = (
+                f"{q_cnt} supplier ASN{'s' if q_cnt != 1 else ''} quarantined at gate &bull; "
+                f"{lines_legacy_risk} of {lines_total} lines at risk &bull; {earliest_legacy_hrs:.1f}h to line-stop"
+            )
+            legacy_detail = (
+                f"Legacy batch rules rejected {q_cnt} inbound ASN dispatch{'es' if q_cnt != 1 else ''} due to SKU aliases, "
+                f"packaging unit drift, or date ambiguity—assuming zero stock in transit across "
+                f"{lines_legacy_risk} active production line{'s' if lines_legacy_risk != 1 else ''}. "
+                "Toggle to <b>Tonoplast Guard</b> above to engage in-memory reconciliation."
+            )
         st.markdown(
             f"""
             <details class="tonoplast-alert-drawer" style="background-color: #FDF5F5; border: 1px solid #F5DADA; border-left: 4px solid {COLOR_DANGER}; border-radius: 8px; padding: 10px 14px; box-shadow: 0 1px 3px rgba(181, 71, 71, 0.05);">
@@ -287,10 +318,10 @@ def render_perspective_switcher() -> str:
                         <div>
                             <div style="display: flex; align-items: center; gap: 8px;">
                                 <strong style="color: #8C2E2E; font-size: 0.88rem; font-weight: 700; letter-spacing: 0.1px;">Traditional ERP alert</strong>
-                                <span style="background-color: #F8DADA; color: #8C2E2E; font-size: 0.68rem; font-weight: 700; padding: 1px 7px; border-radius: 10px;">13 ASNs</span>
+                                <span style="background-color: #F8DADA; color: #8C2E2E; font-size: 0.68rem; font-weight: 700; padding: 1px 7px; border-radius: 10px;">{q_cnt} ASNs</span>
                             </div>
                             <div style="font-size: 0.77rem; color: {COLOR_TEXT_SECONDARY}; margin-top: 3px; font-weight: 400; line-height: 1.3;">
-                                13 supplier ASNs quarantined at gate &bull; 4 assembly lines at risk &bull; 4.2h to line-stop
+                                {legacy_summary}
                             </div>
                         </div>
                     </div>
@@ -301,13 +332,31 @@ def render_perspective_switcher() -> str:
                     </div>
                 </summary>
                 <div style="border-top: 1px dashed #F0C4C4; margin-top: 10px; padding-top: 8px; font-size: 0.77rem; color: #4A5850; line-height: 1.5;">
-                    Traditional ERP batch processing rejected 13 supplier ASNs due to raw packaging drift, catalog aliases, and corrupt epoch dates. Without harmonization UDFs, the ERP assumes zero stock. Plant managers prepare emergency shutdowns across Line 1 (Euro-6), Line 2 (AMT), and Line 4 (EV Drive). Toggle to <b>Tonoplast Guard</b> above to engage in-memory reconciliation.
+                    {legacy_detail}
                 </div>
             </details>
             """,
             unsafe_allow_html=True,
         )
     else:
+        if q_cnt == 0 and lines_total == 0:
+            guard_summary = "Ready for CSV/Excel ingestion &bull; 0 active shortages in workspace"
+            guard_detail = (
+                "DuckDB views and Python harmonization UDFs are live. Upload supplier dispatches, inventory counts, "
+                "and BOM schedules in Tab <b>6. Data Import &amp; SQL</b> to evaluate shortages."
+            )
+        else:
+            guard_summary = (
+                f"{cleared_cnt} false alarm{'s' if cleared_cnt != 1 else ''} dissolved in columnar RAM &bull; "
+                f"Genuine net shortage: {net_risk_fmt}"
+                + (f" ({at_risk_line_label})" if net_risk_lines else " (all lines buffered)")
+            )
+            guard_detail = (
+                f"In-database Python 3 UDFs normalized packaging multipliers and resolved SKU drift in-memory. "
+                f"{cleared_val_fmt} of false starvation threats cleared. {secured_cnt} of {lines_total} active lines "
+                f"remain buffered; genuine shortage isolated to {net_risk_fmt}"
+                + (f" on {at_risk_line_label}." if net_risk_lines else ".")
+            )
         st.markdown(
             f"""
             <details class="tonoplast-alert-drawer" style="background-color: {COLOR_BRAND_SOFT}; border: 1px solid #C6DBC3; border-left: 4px solid {COLOR_BRAND_PRIMARY}; border-radius: 8px; padding: 10px 14px; box-shadow: 0 1px 3px rgba(47, 107, 79, 0.04);">
@@ -320,10 +369,10 @@ def render_perspective_switcher() -> str:
                         <div>
                             <div style="display: flex; align-items: center; gap: 8px;">
                                 <strong style="color: {COLOR_BRAND_PRIMARY}; font-size: 0.88rem; font-weight: 700; letter-spacing: 0.1px;">Tonoplast In-DB Active Guard</strong>
-                                <span style="background-color: #DCEFE0; color: {COLOR_BRAND_PRIMARY}; font-size: 0.68rem; font-weight: 700; padding: 1px 7px; border-radius: 10px;">12 Cleared</span>
+                                <span style="background-color: #DCEFE0; color: {COLOR_BRAND_PRIMARY}; font-size: 0.68rem; font-weight: 700; padding: 1px 7px; border-radius: 10px;">{cleared_cnt} Cleared</span>
                             </div>
                             <div style="font-size: 0.77rem; color: {COLOR_TEXT_SECONDARY}; margin-top: 3px; font-weight: 400; line-height: 1.3;">
-                                12 false alarms dissolved in columnar RAM &bull; Genuine shortage isolated to &#x20B9;5.29 Cr on Line 3
+                                {guard_summary}
                             </div>
                         </div>
                     </div>
@@ -334,7 +383,7 @@ def render_perspective_switcher() -> str:
                     </div>
                 </summary>
                 <div style="border-top: 1px dashed #C6DBC3; margin-top: 10px; padding-top: 8px; font-size: 0.77rem; color: #2D4036; line-height: 1.5;">
-                    In-database Python 3 UDFs normalized packaging multipliers and resolved SKU drift in-memory. &#x20B9;20.76 Cr of false starvation threats dissolved. Assembly lines 1, 2, and 4 are safe. Genuine physical shortage isolated to &#x20B9;5.29 Cr on Line 3.
+                    {guard_detail}
                 </div>
             </details>
             """,

@@ -20,8 +20,9 @@ from tonoplast.app.theme import (
     COLOR_TEXT_SECONDARY,
     COLOR_WARNING,
     apply_tonoplast_theme,
-    format_inr_crore_lakh,
+    format_currency,
     safe_float,
+    summarize_workspace_metrics,
 )
 
 
@@ -42,14 +43,24 @@ def render_bom_horizon_tab(
         "phantom_inventory_value_inr", ascending=False
     )
 
+    stats = summarize_workspace_metrics(marts)
+    line_cnt = stats["total_lines"]
+    halting_cnt = stats["lines_legacy_at_risk"]
+    quar_cnt = stats["quarantined_count"]
+    earliest_leg_hrs = stats["earliest_legacy_hrs"]
+    phantom_units = stats["phantom_units"]
+    phantom_val_str = format_currency(stats["phantom_val"])
+    secured_cnt = stats["secured_lines"]
+    at_risk_names = ", ".join(stats["net_at_risk_lines"]) if stats["net_at_risk_lines"] else "None"
+
     # 1. Perspective Banner
     if not is_tonoplast:
         st.markdown(
             f"""
             <div style="background-color: #FDF4F4; border: 1px solid #F5C6C6; border-left: 5px solid {COLOR_DANGER}; border-radius: 9px; padding: 10px 16px; margin-bottom: 14px;">
-                <span style="font-weight: 700; color: {COLOR_DANGER}; font-size: 0.82rem;">🚨 TRADITIONAL ERP BLIND SPOT: ZERO PHANTOM VISIBILITY &amp; ALL 4 LINES IN RED ZONE</span>
+                <span style="font-weight: 700; color: {COLOR_DANGER}; font-size: 0.82rem;">🚨 TRADITIONAL ERP BLIND SPOT: ZERO PHANTOM VISIBILITY &amp; {halting_cnt} OF {line_cnt} LINES IN RED ZONE</span>
                 <div style="font-size: 0.76rem; color: #68756B; margin-top: 2px;">
-                    Traditional ERP assumes 100% of book inventory is usable (<code>Naive ATP = Book On-Hand</code>), ignoring damaged bins and quality holds. Concurrently, 13 dispatches are quarantined, leading the ERP to predict line halts within 4.2 hours across all 4 assembly lines.
+                    Traditional ERP assumes 100% of book inventory is usable (<code>Naive ATP = Book On-Hand</code>), ignoring damaged bins and quality holds. With {quar_cnt} dispatches quarantined, legacy logic projects halts within {earliest_leg_hrs:.1f} hours across {halting_cnt} line(s).
                 </div>
             </div>
             """,
@@ -59,9 +70,9 @@ def render_bom_horizon_tab(
         st.markdown(
             f"""
             <div style="background-color: {COLOR_BRAND_SOFT}; border: 1px solid #C6DBC3; border-left: 5px solid {COLOR_BRAND_PRIMARY}; border-radius: 9px; padding: 10px 16px; margin-bottom: 14px;">
-                <span style="font-weight: 700; color: {COLOR_BRAND_PRIMARY}; font-size: 0.82rem;">🟢 TONOPLAST UNIFIED BUFFER: 13,855 PHANTOM UNITS (₹1.18 CR) DEDUCTED &amp; 3 OF 4 LINES SECURED</span>
+                <span style="font-weight: 700; color: {COLOR_BRAND_PRIMARY}; font-size: 0.82rem;">🟢 TONOPLAST UNIFIED BUFFER: {phantom_units:,} PHANTOM UNITS ({phantom_val_str}) DEDUCTED &amp; {secured_cnt} OF {line_cnt} LINES SECURED</span>
                 <div style="font-size: 0.76rem; color: #68756B; margin-top: 2px;">
-                    In-DB True ATP deducts damaged stock in RAM before pickers reach shelves: <code>ATP = max(0, Q_wms - Q_allocated - Q_hold)</code>. Harmonization confirms Lines 1, 2, and 4 maintain &gt;48h buffer, isolating the genuine deficit strictly to Line 3.
+                    In-DB True ATP deducts damaged and quarantined stock in RAM before pickers reach shelves: <code>ATP = max(0, Q_wms - Q_allocated - Q_hold)</code>. Buffered lines: {secured_cnt}/{line_cnt}; active net deficit lines: {at_risk_names}.
                 </div>
             </div>
             """,
@@ -76,79 +87,85 @@ def render_bom_horizon_tab(
         "Components falling below the 48-hour scheduled window trigger impending assembly line starvation."
     )
 
-    chart_df = bom_df.sort_values("hours_to_starvation_legacy", ascending=True)
-    fig = go.Figure()
-    fig.add_trace(
-        go.Bar(
-            y=chart_df["line_component_label"],
-            x=chart_df["hours_to_starvation_legacy"],
-            name="Legacy ETL (Quarantined ASNs = 0 Stock)",
-            orientation="h",
-            marker_color=COLOR_CHART_SECONDARY,
+    chart_df = bom_df.sort_values("hours_to_starvation_legacy", ascending=True) if len(bom_df) > 0 else bom_df
+    if len(chart_df) == 0:
+        st.info(
+            "Upload `ITEM_MASTER`, `BILL_OF_MATERIALS`, and `PRODUCTION_SCHEDULES` in Tab "
+            "**6. Data Import & SQL** to compute assembly line starvation horizons and BOM deficits."
         )
-    )
-    if is_tonoplast:
+    else:
+        fig = go.Figure()
         fig.add_trace(
             go.Bar(
                 y=chart_df["line_component_label"],
-                x=chart_df["hours_to_starvation_harmonized"],
-                name="Tonoplast Harmonized + Overrides",
+                x=chart_df["hours_to_starvation_legacy"],
+                name="Legacy ETL (Quarantined ASNs = 0 Stock)",
                 orientation="h",
-                marker_color=COLOR_CHART_PRIMARY,
+                marker_color=COLOR_CHART_SECONDARY,
             )
         )
-    fig.add_vline(
-        x=48.0,
-        line_dash="dash",
-        line_color=COLOR_CHART_ACCENT,
-        annotation_text="48h Target Run Buffer",
-        annotation_position="top left",
-        annotation_font=dict(size=9.5, color=COLOR_CHART_ACCENT),
-    )
-    fig = apply_tonoplast_theme(fig, height=460)
-    fig.update_layout(
-        barmode="group",
-        xaxis_title="Hours Until Station Starvation (Max 48h)",
-        yaxis_title="Assembly Line & Component SKU",
-    )
-    st.plotly_chart(fig, use_container_width=True)
+        if is_tonoplast:
+            fig.add_trace(
+                go.Bar(
+                    y=chart_df["line_component_label"],
+                    x=chart_df["hours_to_starvation_harmonized"],
+                    name="Tonoplast Harmonized + Overrides",
+                    orientation="h",
+                    marker_color=COLOR_CHART_PRIMARY,
+                )
+            )
+        fig.add_vline(
+            x=48.0,
+            line_dash="dash",
+            line_color=COLOR_CHART_ACCENT,
+            annotation_text="48h Target Run Buffer",
+            annotation_position="top left",
+            annotation_font=dict(size=9.5, color=COLOR_CHART_ACCENT),
+        )
+        fig = apply_tonoplast_theme(fig, height=460)
+        fig.update_layout(
+            barmode="group",
+            xaxis_title="Hours Until Station Starvation (Max 48h)",
+            yaxis_title="Assembly Line & Component SKU",
+        )
+        st.plotly_chart(fig, use_container_width=True)
 
-    # -------------------------------------------------------------------------
-    # SECTION 2: BOM Explosion & Component Deficit Matrix
-    # -------------------------------------------------------------------------
-    st.markdown("<div style='margin-top: 1.25rem;'></div>", unsafe_allow_html=True)
-    st.subheader("BOM Explosion & Component Deficit Matrix")
-    st.caption("Quantitative multi-level bill of materials tracking across active production lines.")
+        # -------------------------------------------------------------------------
+        # SECTION 2: BOM Explosion & Component Deficit Matrix
+        # -------------------------------------------------------------------------
+        st.markdown("<div style='margin-top: 1.25rem;'></div>", unsafe_allow_html=True)
+        st.subheader("BOM Explosion & Component Deficit Matrix")
+        st.caption("Quantitative multi-level bill of materials tracking across active production lines.")
 
-    def format_bom_status(row: pd.Series) -> str:
-        if not is_tonoplast:
-            h_leg = row["hours_to_starvation_legacy"]
-            if h_leg < 16.0:
-                return "🔴 HALT IMMINENT (0 Stock)"
-            if h_leg < 48.0:
-                return "🟠 STARVATION RISK"
-            return "🟢 SECURED"
-        h = row["hours_to_starvation_harmonized"]
-        deficit = row["true_net_deficit_qty"]
-        if deficit <= 0 or h >= 48.0:
-            return "🟢 SECURED (48h+)"
-        if h < 16.0:
-            return "🔴 HALT IMMINENT"
-        return "🟠 DEFICIT AT RISK"
+        def format_bom_status(row: pd.Series) -> str:
+            if not is_tonoplast:
+                h_leg = row["hours_to_starvation_legacy"]
+                if h_leg < 16.0:
+                    return "🔴 HALT IMMINENT (0 Stock)"
+                if h_leg < 48.0:
+                    return "🟠 STARVATION RISK"
+                return "🟢 SECURED"
+            h = row["hours_to_starvation_harmonized"]
+            deficit = row["true_net_deficit_qty"]
+            if deficit <= 0 or h >= 48.0:
+                return "🟢 SECURED (48h+)"
+            if h < 16.0:
+                return "🔴 HALT IMMINENT"
+            return "🟠 DEFICIT AT RISK"
 
-    bom_table = pd.DataFrame(
-        {
-            "Status": bom_df.apply(format_bom_status, axis=1),
-            "Assembly Line": bom_df["assembly_line_id"],
-            "Component SKU": bom_df["component_part_num"],
-            "Part Description": bom_df["part_description"],
-            "Planned Output": bom_df["planned_output_units"].map(lambda x: f"{x:,.0f} units"),
-            "True Net Shortage": bom_df["revenue_at_risk_net_inr"].map(format_inr_crore_lakh) if is_tonoplast else bom_df["revenue_at_risk_legacy_inr"].map(format_inr_crore_lakh),
-            "Hours to Halt (Legacy)": bom_df["hours_to_starvation_legacy"].map(lambda x: f"{x:.1f}h"),
-            "Hours to Halt (In-DB)": bom_df["hours_to_starvation_harmonized"].map(lambda x: f"{x:.1f}h") if is_tonoplast else ["N/A (Disabled)"] * len(bom_df),
-        }
-    )
-    st.dataframe(bom_table, use_container_width=True, hide_index=True)
+        bom_table = pd.DataFrame(
+            {
+                "Status": bom_df.apply(format_bom_status, axis=1),
+                "Assembly Line": bom_df["assembly_line_id"],
+                "Component SKU": bom_df["component_part_num"],
+                "Part Description": bom_df["part_description"],
+                "Planned Output": bom_df["planned_output_units"].map(lambda x: f"{x:,.0f} units"),
+                "True Net Shortage": bom_df["revenue_at_risk_net_inr"].map(format_currency) if is_tonoplast else bom_df["revenue_at_risk_legacy_inr"].map(format_currency),
+                "Hours to Halt (Legacy)": bom_df["hours_to_starvation_legacy"].map(lambda x: f"{x:.1f}h"),
+                "Hours to Halt (In-DB)": bom_df["hours_to_starvation_harmonized"].map(lambda x: f"{x:.1f}h") if is_tonoplast else ["N/A (Disabled)"] * len(bom_df),
+            }
+        )
+        st.dataframe(bom_table, use_container_width=True, hide_index=True)
 
     # -------------------------------------------------------------------------
     # SECTION 3: Warehouse True ATP & Phantom Inventory Audit
@@ -158,6 +175,13 @@ def render_bom_horizon_tab(
     st.caption(
         "Reconciles ERP ledger balances against physical WMS cycle counts and quality-hold quarantine bins."
     )
+
+    if len(inv_df) == 0:
+        st.info(
+            "Upload `ITEM_MASTER` and `WAREHOUSE_INVENTORY_LEDGER` in Tab "
+            "**6. Data Import & SQL** to audit True Pickable ATP and phantom ledger drift."
+        )
+        return
 
     st.markdown(
         f"""
@@ -230,7 +254,7 @@ def render_bom_horizon_tab(
             "Quality Hold": inv_df["quality_hold_qty"],
             "True Pickable ATP": inv_df["true_pickable_atp_qty"] if is_tonoplast else inv_df["erp_system_on_hand_qty"],
             "Phantom Inventory Qty": inv_df["phantom_inventory_qty"] if is_tonoplast else ["0 (Unreported)"] * len(inv_df),
-            "Phantom Capital Distortion": inv_df["phantom_inventory_value_inr"].apply(format_inr_crore_lakh) if is_tonoplast else ["Rs 0.00 (Blind Spot)"] * len(inv_df),
+            "Phantom Capital Distortion": inv_df["phantom_inventory_value_inr"].apply(format_currency) if is_tonoplast else [f"{format_currency(0.0)} (Blind Spot)"] * len(inv_df),
         }
     )
     st.dataframe(inv_table, use_container_width=True, hide_index=True)

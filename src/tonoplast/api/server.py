@@ -8,18 +8,68 @@ simulations, planner override commits/rollbacks, and audit verification.
 
 from __future__ import annotations
 
+import hmac
 import os
 from typing import Any, Dict, List, Optional
-from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from tonoplast.engine import TonoplastClient
+from tonoplast.engine import DatabaseWriteError, TonoplastClient, get_shared_client
 from tonoplast.engine.harmonizer import (
     normalize_uom_quantity,
     parse_asn_date,
     resolve_supplier_sku,
 )
-from tonoplast.ingestion import load_tabular_file, validate_and_prepare_table
+from tonoplast.ingestion import (
+    export_all_templates_xlsx,
+    export_table_template,
+    load_tabular_file,
+    validate_and_prepare_table,
+)
+
+_DEFAULT_MAX_UPLOAD_MB = 25.0
+
+
+def _resolve_max_upload_bytes(max_upload_mb: float | None = None) -> tuple[int, float]:
+    if max_upload_mb is not None:
+        mb = float(max_upload_mb)
+    else:
+        raw = os.getenv("TONOPLAST_MAX_UPLOAD_MB", str(_DEFAULT_MAX_UPLOAD_MB)).strip()
+        try:
+            mb = float(raw) if raw else _DEFAULT_MAX_UPLOAD_MB
+        except ValueError:
+            mb = _DEFAULT_MAX_UPLOAD_MB
+    mb = max(0.0001, mb)
+    return max(1, int(mb * 1024 * 1024)), mb
+
+
+def _extract_api_key(request: Request) -> str:
+    header_key = (request.headers.get("X-API-Key") or "").strip()
+    if header_key:
+        return header_key
+    auth_header = (request.headers.get("Authorization") or "").strip()
+    if auth_header.lower().startswith("bearer "):
+        return auth_header[7:].strip()
+    return ""
+
+
+async def _read_bounded_upload(file: UploadFile, max_bytes: int, max_mb: float) -> bytes:
+    chunks: List[bytes] = []
+    total = 0
+    chunk_size = min(1024 * 1024, max(1024, max_bytes + 1))
+    while True:
+        chunk = await file.read(chunk_size)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Uploaded file exceeds maximum allowed size ({max_mb:g} MB).",
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 class SimulationRequest(BaseModel):
@@ -60,7 +110,14 @@ def _df_records(df: Any) -> List[Dict[str, Any]]:
     return clean.where(clean.notna(), None).to_dict(orient="records")
 
 
-def create_app(data_dir: str | None = None, db_path: str | None = None) -> FastAPI:
+def create_app(
+    data_dir: str | None = None,
+    db_path: str | None = None,
+    demo_mode: bool | None = None,
+    shared: bool | None = None,
+    api_key: str | None = None,
+    max_upload_mb: float | None = None,
+) -> FastAPI:
     api = FastAPI(
         title="Tonoplast Supply Chain API",
         description=(
@@ -72,10 +129,52 @@ def create_app(data_dir: str | None = None, db_path: str | None = None) -> FastA
         redoc_url="/redoc",
     )
 
+    cors_raw = os.getenv("TONOPLAST_CORS_ORIGINS", "").strip()
+    if cors_raw:
+        origins = [o.strip() for o in cors_raw.split(",") if o.strip()]
+        if origins:
+            api.add_middleware(
+                CORSMiddleware,
+                allow_origins=origins,
+                allow_credentials=("*" not in origins),
+                allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+                allow_headers=["Authorization", "Content-Type", "X-API-Key"],
+            )
+
     resolved_dir = data_dir or os.getenv("DATA_OUTPUT_DIR", "data/raw")
     resolved_db = db_path if db_path is not None else os.getenv("TONOPLAST_DB_PATH", ":memory:")
-    client = TonoplastClient(data_dir=resolved_dir, db_path=resolved_db)
+    use_shared = (
+        shared
+        if shared is not None
+        else ((data_dir is None and db_path is None) or resolved_db != ":memory:")
+    )
+    if use_shared:
+        client = get_shared_client(data_dir=resolved_dir, db_path=resolved_db, demo_mode=demo_mode)
+    else:
+        client = TonoplastClient(data_dir=resolved_dir, db_path=resolved_db, demo_mode=demo_mode)
     api.state.client = client
+
+    configured_api_key = (api_key if api_key is not None else os.getenv("TONOPLAST_API_KEY", "")).strip()
+    max_upload_bytes, resolved_upload_mb = _resolve_max_upload_bytes(max_upload_mb)
+
+    def verify_api_key(request: Request) -> None:
+        if not configured_api_key:
+            return
+        provided = _extract_api_key(request)
+        if not provided or not hmac.compare_digest(provided, configured_api_key):
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid or missing API key.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
+    def require_write_access() -> None:
+        tenant = client.plugins.auth_provider.current_tenant()
+        if not client.plugins.auth_provider.can_approve_override(tenant):
+            raise HTTPException(
+                status_code=403,
+                detail=f"User '{tenant.user_id}' lacks write permission for workspace mutations.",
+            )
 
     @api.get("/health", tags=["System"])
     def health() -> Dict[str, Any]:
@@ -85,9 +184,18 @@ def create_app(data_dir: str | None = None, db_path: str | None = None) -> FastA
             "engine_mode": client.mode,
             "schema": client.schema,
             "session_id": client.session_id,
+            "demo_mode": client.demo_mode,
+            "state_version": client.state_version,
+            "db_path": client.db_path,
+            "api_key_enabled": bool(configured_api_key),
+            "max_upload_mb": resolved_upload_mb,
+            "discovered_plugins": list(client.plugins.discovered_plugins),
+            "connectors": sorted(client.plugins.connectors.keys()),
         }
 
-    @api.get("/api/v1/summary", tags=["Analytics"])
+    v1 = APIRouter(prefix="/api/v1", dependencies=[Depends(verify_api_key)])
+
+    @v1.get("/summary", tags=["Analytics"])
     def get_summary() -> Dict[str, Any]:
         marts = client.compute_analytical_marts()
         return {
@@ -98,7 +206,7 @@ def create_app(data_dir: str | None = None, db_path: str | None = None) -> FastA
             "telemetry": marts["telemetry"],
         }
 
-    @api.get("/api/v1/triage", tags=["Triage"])
+    @v1.get("/triage", tags=["Triage"])
     def get_triage_queue(
         verdict: Optional[str] = Query(None, description="Filter by operational_verdict"),
         limit: int = Query(100, ge=1, le=5000),
@@ -112,7 +220,7 @@ def create_app(data_dir: str | None = None, db_path: str | None = None) -> FastA
             "items": _df_records(df.head(limit)),
         }
 
-    @api.get("/api/v1/inventory", tags=["Inventory"])
+    @v1.get("/inventory", tags=["Inventory"])
     def get_inventory_atp() -> Dict[str, Any]:
         marts = client.compute_analytical_marts()
         df = marts["inventory_mart"]
@@ -121,7 +229,7 @@ def create_app(data_dir: str | None = None, db_path: str | None = None) -> FastA
             "items": _df_records(df),
         }
 
-    @api.get("/api/v1/starvation", tags=["BOM Risk"])
+    @v1.get("/starvation", tags=["BOM Risk"])
     def get_starvation_risk(shortages_only: bool = False) -> Dict[str, Any]:
         marts = client.compute_analytical_marts()
         df = marts["bom_risk_mart"]
@@ -132,7 +240,7 @@ def create_app(data_dir: str | None = None, db_path: str | None = None) -> FastA
             "items": _df_records(df),
         }
 
-    @api.post("/api/v1/simulate", tags=["Simulation"])
+    @v1.post("/simulate", tags=["Simulation"])
     def run_simulation(req: SimulationRequest) -> Dict[str, Any]:
         sim = client.compute_simulation_marts(
             transit_delay_days=req.transit_delay_days,
@@ -148,30 +256,40 @@ def create_app(data_dir: str | None = None, db_path: str | None = None) -> FastA
             "financial_roi": sim["simulated"]["financial_roi_mart"],
         }
 
-    @api.post("/api/v1/overrides", tags=["Triage"])
-    def approve_override(req: OverrideRequest) -> Dict[str, Any]:
-        latency_ms = client.approve_harmonization_override(
-            asn_line_id=req.asn_line_id,
-            resolved_part_num=req.resolved_part_num,
-            normalized_qty=req.normalized_qty,
-            normalized_uom=req.normalized_uom,
-            normalized_eta_date=req.normalized_eta_date,
-            action=req.action,
-            user=req.user,
-        )
+    @v1.post("/overrides", tags=["Triage"])
+    def approve_override(
+        req: OverrideRequest,
+        _: None = Depends(require_write_access),
+    ) -> Dict[str, Any]:
+        try:
+            latency_ms = client.approve_harmonization_override(
+                asn_line_id=req.asn_line_id,
+                resolved_part_num=req.resolved_part_num,
+                normalized_qty=req.normalized_qty,
+                normalized_uom=req.normalized_uom,
+                normalized_eta_date=req.normalized_eta_date,
+                action=req.action,
+                user=req.user,
+            )
+        except DatabaseWriteError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
         return {"status": "committed", "latency_ms": latency_ms, "asn_line_id": req.asn_line_id}
 
-    @api.delete("/api/v1/overrides/{asn_line_id}", tags=["Triage"])
-    def revert_override(asn_line_id: str, user: str = "api_operator") -> Dict[str, Any]:
+    @v1.delete("/overrides/{asn_line_id}", tags=["Triage"])
+    def revert_override(
+        asn_line_id: str,
+        user: str = "api_operator",
+        _: None = Depends(require_write_access),
+    ) -> Dict[str, Any]:
         latency_ms = client.revert_planner_override(asn_line_id=asn_line_id, user=user)
         return {"status": "reverted", "latency_ms": latency_ms, "asn_line_id": asn_line_id}
 
-    @api.post("/api/v1/overrides/reset", tags=["Triage"])
-    def reset_overrides() -> Dict[str, Any]:
+    @v1.post("/overrides/reset", tags=["Triage"])
+    def reset_overrides(_: None = Depends(require_write_access)) -> Dict[str, Any]:
         latency_ms = client.reset_planner_overrides()
         return {"status": "reset", "latency_ms": latency_ms}
 
-    @api.get("/api/v1/audit", tags=["Audit"])
+    @v1.get("/audit", tags=["Audit"])
     def get_audit_ledger() -> Dict[str, Any]:
         df, chain_valid = client.get_verified_audit_ledger()
         return {
@@ -180,7 +298,7 @@ def create_app(data_dir: str | None = None, db_path: str | None = None) -> FastA
             "entries": _df_records(df),
         }
 
-    @api.post("/api/v1/harmonize/check", tags=["Harmonizer"])
+    @v1.post("/harmonize/check", tags=["Harmonizer"])
     def check_harmonization(req: HarmonizeCheckRequest) -> Dict[str, Any]:
         part, method, conf = resolve_supplier_sku(
             req.raw_sku,
@@ -204,9 +322,13 @@ def create_app(data_dir: str | None = None, db_path: str | None = None) -> FastA
             "parsed_eta_date": str(parsed_dt) if parsed_dt else None,
         }
 
-    @api.post("/api/v1/ingest/{table_name}", tags=["Ingestion"])
-    async def ingest_file(table_name: str, file: UploadFile = File(...)) -> Dict[str, Any]:
-        content = await file.read()
+    @v1.post("/ingest/{table_name}", tags=["Ingestion"])
+    async def ingest_file(
+        table_name: str,
+        file: UploadFile = File(...),
+        _: None = Depends(require_write_access),
+    ) -> Dict[str, Any]:
+        content = await _read_bounded_upload(file, max_upload_bytes, resolved_upload_mb)
         try:
             raw_df = load_tabular_file(content, filename=file.filename)
             report = validate_and_prepare_table(raw_df, target_table=table_name)
@@ -216,10 +338,15 @@ def create_app(data_dir: str | None = None, db_path: str | None = None) -> FastA
             raise HTTPException(status_code=422, detail=f"Failed parsing uploaded file: {exc}") from exc
 
         if not report.is_valid:
+            msg = (
+                report.warnings[0]
+                if report.warnings and not report.missing_required
+                else "Missing required columns for target table."
+            )
             raise HTTPException(
                 status_code=422,
                 detail={
-                    "message": "Missing required columns for target table.",
+                    "message": msg,
                     "missing_required": report.missing_required,
                     "mapped_columns": report.mapped_columns,
                 },
@@ -232,8 +359,74 @@ def create_app(data_dir: str | None = None, db_path: str | None = None) -> FastA
             "rows_loaded": rows,
             "mapped_columns": report.mapped_columns,
             "warnings": report.warnings,
+            "state_version": client.state_version,
         }
 
+    @v1.get("/templates", tags=["Ingestion"])
+    def download_all_templates(include_examples: bool = False) -> Response:
+        content = export_all_templates_xlsx(include_example_rows=include_examples)
+        return Response(
+            content=content,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": 'attachment; filename="tonoplast_starter_templates.xlsx"'},
+        )
+
+    @v1.get("/templates/{table_name}", tags=["Ingestion"])
+    def download_table_template(
+        table_name: str,
+        format: str = Query("csv", description="Template format: 'csv' or 'xlsx'"),
+        include_example: bool = False,
+    ) -> Response:
+        try:
+            content, filename, media_type = export_table_template(
+                table_name,
+                fmt=format,
+                include_example_row=include_example,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return Response(
+            content=content,
+            media_type=media_type,
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+
+    @v1.post("/workspace/load-demo", tags=["System"])
+    def load_demo_workspace(
+        extra_asns: int = Query(480, ge=0, le=10000),
+        _: None = Depends(require_write_access),
+    ) -> Dict[str, Any]:
+        mode, elapsed_ms = client.load_demo_dataset(extra_asns=extra_asns)
+        return {
+            "status": "demo_loaded",
+            "engine_mode": mode,
+            "latency_ms": elapsed_ms,
+            "state_version": client.state_version,
+        }
+
+    @v1.post("/workspace/clear", tags=["System"])
+    def clear_workspace_endpoint(
+        delete_csvs: bool = True,
+        _: None = Depends(require_write_access),
+    ) -> Dict[str, Any]:
+        mode, elapsed_ms = client.clear_workspace(delete_csvs=delete_csvs)
+        return {
+            "status": "cleared",
+            "engine_mode": mode,
+            "latency_ms": elapsed_ms,
+            "state_version": client.state_version,
+        }
+
+    @v1.get("/export/reconciliation", tags=["Export"])
+    def export_reconciliation_pack() -> Response:
+        content = client.export_reconciliation_workbook()
+        return Response(
+            content=content,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": 'attachment; filename="tonoplast_reconciliation_pack.xlsx"'},
+        )
+
+    api.include_router(v1)
     return api
 
 

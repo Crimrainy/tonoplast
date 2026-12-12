@@ -17,10 +17,11 @@ from tonoplast.app.theme import (
     COLOR_TEXT_SECONDARY,
     COLOR_WARNING,
     apply_tonoplast_theme,
-    format_inr_crore_lakh,
+    format_currency,
+    summarize_workspace_metrics,
 )
 from tonoplast.engine import TonoplastClient
-from tonoplast.engine.domain_config import EBITDA_MARGIN_RATIO
+from tonoplast.engine.domain_config import EBITDA_MARGIN_RATIO, WorkspaceConfig
 
 
 def render_financial_roi_tab(
@@ -33,14 +34,28 @@ def render_financial_roi_tab(
     roi = marts.get("financial_roi_mart", {})
     bom_df: pd.DataFrame = marts["bom_risk_mart"].copy()
     triage_df: pd.DataFrame = marts["triage_queue"].copy()
+    ws = WorkspaceConfig.from_env()
+    stats = summarize_workspace_metrics(marts, client)
+
+    total_exp_val = roi.get("total_stoppage_exposure_inr", 0.0)
+    panic_freight_val = stats["legacy_panic_freight_val"]
+    avoided_panic_val = roi.get("avoided_panic_freight_inr", 0.0)
+    bench_freight_val = (
+        roi.get("benchmark_freight_inr", 0.0)
+        if float(roi.get("total_idle_loss_inr", 0.0)) > 0
+        else 0.0
+    )
+    quar_cnt = stats["quarantined_count"]
+    cleared_non_threat = stats["non_threat_count"]
+    lines_legacy_risk = stats["lines_legacy_at_risk"]
 
     if not is_tonoplast:
         st.markdown(
             f"""
             <div style="background-color: #FDF4F4; border: 1px solid #F5C6C6; border-left: 5px solid {COLOR_DANGER}; border-radius: 9px; padding: 10px 16px; margin-bottom: 14px;">
-                <span style="font-weight: 700; color: {COLOR_DANGER}; font-size: 0.82rem;">🚨 TRADITIONAL ERP FINANCIAL EXPOSURE: ₹7.92 CR PLANT SHUTDOWN &amp; 13 PANIC FREIGHT RUNS</span>
+                <span style="font-weight: 700; color: {COLOR_DANGER}; font-size: 0.82rem;">🚨 TRADITIONAL ERP FINANCIAL EXPOSURE: {format_currency(total_exp_val).upper()} STOPPAGE &amp; {quar_cnt} PANIC FREIGHT RUN(S)</span>
                 <div style="font-size: 0.76rem; color: #68756B; margin-top: 2px;">
-                    Without Tonoplast In-DB UDFs, the plant faces unmitigated downtime penalties across 4 assembly lines and incurs ₹5.85 L ordering emergency courier flights for shipments that were already physically present.
+                    Without in-database harmonization, legacy batch rejections project downtime penalties across {lines_legacy_risk} active line(s) and trigger {format_currency(panic_freight_val)} in unnecessary emergency courier charters.
                 </div>
             </div>
             """,
@@ -50,9 +65,9 @@ def render_financial_roi_tab(
         st.markdown(
             f"""
             <div style="background-color: {COLOR_BRAND_SOFT}; border: 1px solid #C6DBC3; border-left: 5px solid {COLOR_BRAND_PRIMARY}; border-radius: 9px; padding: 10px 16px; margin-bottom: 14px;">
-                <span style="font-weight: 700; color: {COLOR_BRAND_PRIMARY}; font-size: 0.82rem;">🟢 TONOPLAST FINANCIAL DEFENSE: {roi.get('headline_roi_x', 0):,.0f}× MITIGATION ROI &amp; ₹1.35 L SAVED IN WASTED FREIGHT</span>
+                <span style="font-weight: 700; color: {COLOR_BRAND_PRIMARY}; font-size: 0.82rem;">🟢 TONOPLAST FINANCIAL DEFENSE: {roi.get('headline_roi_x', 0):,.0f}× MITIGATION ROI &amp; {format_currency(avoided_panic_val).upper()} SAVED IN WASTED FREIGHT</span>
                 <div style="font-size: 0.76rem; color: #68756B; margin-top: 2px;">
-                    In-database harmonization eliminates 12 unnecessary panic freight flights (₹1.35 L direct cash savings) and limits total plant expenditure to a single targeted ₹45,000 hot-shot courier.
+                    In-database harmonization dissolves {cleared_non_threat} false-alarm dispatch hold(s) ({format_currency(avoided_panic_val)} avoided waste) and focuses mitigation spend on targeted rescue freight ({format_currency(bench_freight_val)} benchmark).
                 </div>
             </div>
             """,
@@ -68,36 +83,36 @@ def render_financial_roi_tab(
     if is_tonoplast:
         r1.metric(
             "Total Inaction Stoppage Loss",
-            format_inr_crore_lakh(roi.get("total_stoppage_exposure_inr", 0)),
-            f"{format_inr_crore_lakh(roi.get('net_risk_inr', 0))} Goods + {format_inr_crore_lakh(roi.get('total_idle_loss_inr', 0))} Idle",
+            format_currency(total_exp_val),
+            f"{format_currency(roi.get('net_risk_inr', 0))} Goods + {format_currency(roi.get('total_idle_loss_inr', 0))} Idle",
             delta_color="inverse",
         )
         r2.metric(
             "Emergency Mitigation Freight",
-            format_inr_crore_lakh(roi.get("benchmark_freight_inr", 45000)),
-            "Dedicated Hot-Shot Transport Run (1 Line)",
+            format_currency(bench_freight_val),
+            "Dedicated Hot-Shot Rescue Benchmark",
         )
         r3.metric(
             "Executive Mitigation ROI",
-            f"{roi.get('headline_roi_x', 177):,.0f}x Return",
+            f"{roi.get('headline_roi_x', 0):,.0f}x Return",
             "Avoided Idle Overhead / Freight",
         )
         r4.metric(
             "Avoided Panic Freight Waste",
-            format_inr_crore_lakh(roi.get("avoided_panic_freight_inr", 135000)),
-            f"{roi.get('false_alarms_cleared_count', 1)} False Alarms Cleared by UDFs",
+            format_currency(avoided_panic_val),
+            f"{roi.get('false_alarms_cleared_count', 0)} False Alarms Cleared by UDFs",
         )
     else:
         r1.metric(
             "Total Inaction Stoppage Loss",
-            format_inr_crore_lakh(roi.get("total_stoppage_exposure_inr", 0)),
-            "4 Assembly Lines Facing Shutdown",
+            format_currency(total_exp_val),
+            f"{lines_legacy_risk} Active Lines Facing Halt",
             delta_color="inverse",
         )
         r2.metric(
             "Emergency Freight Required",
-            "Rs 5.85 L",
-            "13 Emergency Courier Dispatches",
+            format_currency(panic_freight_val),
+            f"{quar_cnt} Emergency Courier Dispatch{'es' if quar_cnt != 1 else ''}",
             delta_color="inverse",
         )
         r3.metric(
@@ -108,7 +123,7 @@ def render_financial_roi_tab(
         )
         r4.metric(
             "Avoided Panic Freight Waste",
-            "Rs 0.00",
+            format_currency(0.0),
             "Zero Saved (Legacy Blind)",
             delta_color="inverse",
         )
@@ -122,21 +137,21 @@ def render_financial_roi_tab(
     col_sim1, col_sim2 = st.columns(2)
     with col_sim1:
         sim_burn_rate = st.slider(
-            "Average Assembly Line Idle Burn Rate (Rs / Hour):",
+            f"Average Assembly Line Idle Burn Rate ({ws.currency_symbol} / Hour):",
             min_value=500_000,
             max_value=2_500_000,
             value=1_050_000,
             step=50_000,
-            format="Rs %d",
+            format=f"{ws.currency_symbol} %d",
         )
     with col_sim2:
         sim_freight_cost = st.slider(
-            "Dedicated Express Hot-Shot Logistics Tariff (Rs / Incident):",
+            f"Dedicated Express Hot-Shot Logistics Tariff ({ws.currency_symbol} / Incident):",
             min_value=15_000,
             max_value=150_000,
             value=45_000,
             step=5_000,
-            format="Rs %d",
+            format=f"{ws.currency_symbol} %d",
         )
 
     # Reactive Calculations
@@ -151,12 +166,12 @@ def render_financial_roi_tab(
     st.markdown(
         f"""
         <div style="background-color: {COLOR_BRAND_SOFT}; border: 1px solid #C6DBC3; border-left: 4px solid {COLOR_BRAND_PRIMARY}; border-radius: 8px; padding: 12px 18px; margin-top: 10px; margin-bottom: 20px; font-size: 0.82rem; line-height: 1.5; color: {COLOR_TEXT_PRIMARY};">
-            <strong>CFO-Grade Breakeven Economic Proof:</strong> At <strong>Rs {sim_burn_rate/100000:.2f} Lakh/hr</strong> line downtime burn, 
-            the entire <strong>Rs {sim_freight_cost:,.0f}</strong> emergency freight dispatch pays for itself in just 
+            <strong>CFO-Grade Breakeven Economic Proof:</strong> At <strong>{format_currency(sim_burn_rate)}/hr</strong> line downtime burn, 
+            the entire <strong>{format_currency(sim_freight_cost)}</strong> emergency freight dispatch pays for itself in just 
             <strong>{breakeven_minutes:.1f} minutes</strong> of prevented stoppage. Over the 48h horizon, avoiding line halts prevents 
-            <strong>{format_inr_crore_lakh(sim_idle_loss)}</strong> in direct unrecoverable idle factory overhead (<strong>{sim_idle_roi:,.0f}x ROI</strong>) 
-            plus <strong>{format_inr_crore_lakh(sim_contrib_margin)}</strong> in protected operating contribution margin (<strong>{sim_cfo_roi:,.0f}x CFO ROI</strong>), 
-            while safeguarding <strong>{format_inr_crore_lakh(roi.get('net_risk_inr', 0))}</strong> in scheduled vehicle delivery commitments.
+            <strong>{format_currency(sim_idle_loss)}</strong> in direct unrecoverable idle factory overhead (<strong>{sim_idle_roi:,.0f}x ROI</strong>) 
+            plus <strong>{format_currency(sim_contrib_margin)}</strong> in protected operating contribution margin (<strong>{sim_cfo_roi:,.0f}x CFO ROI</strong>), 
+            while safeguarding <strong>{format_currency(roi.get('net_risk_inr', 0))}</strong> in scheduled output commitments.
         </div>
         """,
         unsafe_allow_html=True,
@@ -164,92 +179,98 @@ def render_financial_roi_tab(
 
     st.subheader("Assembly Line Stoppage Loss Breakdown: Finished Goods vs. Idle Labor Burn")
 
-    line_rollup = (
-        bom_df.groupby("assembly_line_id", as_index=False)
-        .agg(
-            revenue_at_risk_net_inr=("revenue_at_risk_net_inr", "max"),
-            plant_idle_cost_inr=("plant_idle_cost_inr", "max"),
-            total_stoppage_exposure_inr=("total_stoppage_exposure_inr", "max"),
-            expedited_freight_cost_inr=("expedited_freight_cost_inr", "sum"),
+    if len(bom_df) == 0:
+        st.info(
+            "Upload `ITEM_MASTER`, `BILL_OF_MATERIALS`, and `PRODUCTION_SCHEDULES` in Tab "
+            "**6. Data Import & SQL** to populate line-level financial defense breakdown and ROI ledgers."
         )
-    )
-
-    st.markdown("<div style='margin-top: 1.25rem;'></div>", unsafe_allow_html=True)
-    st.markdown(
-        f"""
-        <div style="font-weight: 700; font-size: 0.92rem; color: {COLOR_TEXT_PRIMARY}; margin-bottom: 2px;">
-            Financial Blast Radius by Assembly Line (Inaction Stoppage vs. Freight Intervention)
-        </div>
-        <div style="font-size: 0.76rem; color: {COLOR_TEXT_SECONDARY}; margin-bottom: 8px;">
-            Comparative financial risk: idle plant depreciation, unproduced vehicles, and emergency mitigation freight
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    fig_fin = go.Figure()
-    fig_fin.add_trace(
-        go.Bar(
-            x=line_rollup["assembly_line_id"],
-            y=line_rollup["revenue_at_risk_net_inr"],
-            name="Unproduced Vehicle Risk",
-            marker_color=COLOR_CHART_ACCENT,
+    else:
+        line_rollup = (
+            bom_df.groupby("assembly_line_id", as_index=False)
+            .agg(
+                revenue_at_risk_net_inr=("revenue_at_risk_net_inr", "max"),
+                plant_idle_cost_inr=("plant_idle_cost_inr", "max"),
+                total_stoppage_exposure_inr=("total_stoppage_exposure_inr", "max"),
+                expedited_freight_cost_inr=("expedited_freight_cost_inr", "sum"),
+            )
         )
-    )
-    fig_fin.add_trace(
-        go.Bar(
-            x=line_rollup["assembly_line_id"],
-            y=line_rollup["plant_idle_cost_inr"],
-            name="Plant Idle Penalty",
-            marker_color=COLOR_CHART_SECONDARY,
-        )
-    )
-    fig_fin.add_trace(
-        go.Bar(
-            x=line_rollup["assembly_line_id"],
-            y=line_rollup["expedited_freight_cost_inr"],
-            name="Expedited Freight Cost",
-            marker_color=COLOR_CHART_PRIMARY,
-        )
-    )
-    fig_fin = apply_tonoplast_theme(fig_fin, height=380)
-    fig_fin.update_layout(
-        barmode="stack",
-        title=None,
-        margin=dict(l=36, r=16, t=28, b=45),
-        legend=dict(
-            orientation="h",
-            yanchor="bottom",
-            y=1.02,
-            xanchor="right",
-            x=1.0,
-            font=dict(size=10, color=COLOR_TEXT_SECONDARY),
-        ),
-        xaxis_title="Assembly Line",
-        yaxis_title="Financial Exposure (INR)",
-    )
-    st.plotly_chart(fig_fin, use_container_width=True)
 
-    st.markdown("<div style='margin-top: 1.5rem;'></div>", unsafe_allow_html=True)
-    st.subheader("Component Deficit & Emergency Mitigation Allocation Ledger")
-    st.caption("Detailed view of components causing active production deficits and their quantitative mitigation ROI.")
+        st.markdown("<div style='margin-top: 1.25rem;'></div>", unsafe_allow_html=True)
+        st.markdown(
+            f"""
+            <div style="font-weight: 700; font-size: 0.92rem; color: {COLOR_TEXT_PRIMARY}; margin-bottom: 2px;">
+                Financial Blast Radius by Assembly Line (Inaction Stoppage vs. Freight Intervention)
+            </div>
+            <div style="font-size: 0.76rem; color: {COLOR_TEXT_SECONDARY}; margin-bottom: 8px;">
+                Comparative financial risk: idle plant depreciation, unproduced vehicles, and emergency mitigation freight
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
-    short_comp_df = bom_df[bom_df["true_net_deficit_qty"] > 0].copy()
-    display_short = pd.DataFrame(
-        {
-            "Assembly Line": short_comp_df["assembly_line_id"],
-            "Component SKU": short_comp_df["component_part_num"],
-            "Description": short_comp_df["part_description"],
-            "Net Deficit Qty": short_comp_df["true_net_deficit_qty"],
-            "Hours to Stop": short_comp_df["hours_to_starvation_harmonized"],
-            "Downtime Penalty": short_comp_df["plant_idle_cost_inr"].apply(format_inr_crore_lakh),
-            "Unproduced Vehicles": short_comp_df["revenue_at_risk_net_inr"].apply(format_inr_crore_lakh),
-            "Total Inaction Loss": short_comp_df["total_stoppage_exposure_inr"].apply(format_inr_crore_lakh),
-            "Expedited Freight": short_comp_df["expedited_freight_cost_inr"].apply(lambda v: f"Rs {v:,.0f}"),
-            "Action ROI": short_comp_df["mitigation_roi_ratio"].apply(lambda v: f"{v:,.0f}x"),
-        }
-    )
-    st.dataframe(display_short, use_container_width=True, hide_index=True)
+        fig_fin = go.Figure()
+        fig_fin.add_trace(
+            go.Bar(
+                x=line_rollup["assembly_line_id"],
+                y=line_rollup["revenue_at_risk_net_inr"],
+                name="Unproduced Vehicle Risk",
+                marker_color=COLOR_CHART_ACCENT,
+            )
+        )
+        fig_fin.add_trace(
+            go.Bar(
+                x=line_rollup["assembly_line_id"],
+                y=line_rollup["plant_idle_cost_inr"],
+                name="Plant Idle Penalty",
+                marker_color=COLOR_CHART_SECONDARY,
+            )
+        )
+        fig_fin.add_trace(
+            go.Bar(
+                x=line_rollup["assembly_line_id"],
+                y=line_rollup["expedited_freight_cost_inr"],
+                name="Expedited Freight Cost",
+                marker_color=COLOR_CHART_PRIMARY,
+            )
+        )
+        fig_fin = apply_tonoplast_theme(fig_fin, height=380)
+        fig_fin.update_layout(
+            barmode="stack",
+            title=None,
+            margin=dict(l=36, r=16, t=28, b=45),
+            legend=dict(
+                orientation="h",
+                yanchor="bottom",
+                y=1.02,
+                xanchor="right",
+                x=1.0,
+                font=dict(size=10, color=COLOR_TEXT_SECONDARY),
+            ),
+            xaxis_title="Assembly Line",
+            yaxis_title=f"Financial Exposure ({ws.currency_code})",
+        )
+        st.plotly_chart(fig_fin, use_container_width=True)
+
+        st.markdown("<div style='margin-top: 1.5rem;'></div>", unsafe_allow_html=True)
+        st.subheader("Component Deficit & Emergency Mitigation Allocation Ledger")
+        st.caption("Detailed view of components causing active production deficits and their quantitative mitigation ROI.")
+
+        short_comp_df = bom_df[bom_df["true_net_deficit_qty"] > 0].copy()
+        display_short = pd.DataFrame(
+            {
+                "Assembly Line": short_comp_df["assembly_line_id"],
+                "Component SKU": short_comp_df["component_part_num"],
+                "Description": short_comp_df["part_description"],
+                "Net Deficit Qty": short_comp_df["true_net_deficit_qty"],
+                "Hours to Stop": short_comp_df["hours_to_starvation_harmonized"],
+                "Downtime Penalty": short_comp_df["plant_idle_cost_inr"].apply(format_currency),
+                "Unproduced Vehicles": short_comp_df["revenue_at_risk_net_inr"].apply(format_currency),
+                "Total Inaction Loss": short_comp_df["total_stoppage_exposure_inr"].apply(format_currency),
+                "Expedited Freight": short_comp_df["expedited_freight_cost_inr"].apply(format_currency),
+                "Action ROI": short_comp_df["mitigation_roi_ratio"].apply(lambda v: f"{v:,.0f}x"),
+            }
+        )
+        st.dataframe(display_short, use_container_width=True, hide_index=True)
 
     st.markdown("<div style='margin-top: 1.5rem;'></div>", unsafe_allow_html=True)
     st.subheader("Avoided Panic Freight Ledger (Direct Savings from In-DB UDF Harmonization)")
@@ -258,21 +279,24 @@ def render_financial_roi_tab(
         "costly panic courier dispatches without automated in-database harmonization."
     )
 
-    cleared_asns = triage_df[
-        triage_df["operational_verdict"].isin(["FALSE_STARVATION_CLEARED_BY_UDF", "HARMONIZED_BUFFER_RESTORED"])
-    ].copy()
-    display_cleared = pd.DataFrame(
-        {
-            "ASN Line ID": cleared_asns["asn_line_id"],
-            "PO Number": cleared_asns["po_number_ref"],
-            "Supplier": cleared_asns["supplier_name"],
-            "Raw Payload Anomaly": cleared_asns["anomaly_type"],
-            "UDF Harmonization": cleared_asns["raw_supplier_sku"] + " -> " + cleared_asns["resolved_part_num"],
-            "Apparent Legacy Threat": cleared_asns["revenue_at_risk_legacy_inr"].apply(format_inr_crore_lakh),
-            "Outcome": cleared_asns["operational_verdict"],
-            "Avoided Panic Freight": cleared_asns["avoided_panic_freight_inr"].apply(
-                lambda v: f"Rs {v:,.0f} Saved" if v > 0 else "Buffer Protected"
-            ),
-        }
-    )
-    st.dataframe(display_cleared, use_container_width=True, hide_index=True)
+    if len(triage_df) == 0:
+        st.caption("No inbound ASN triage events recorded yet.")
+    else:
+        cleared_asns = triage_df[
+            triage_df["operational_verdict"].isin(["FALSE_STARVATION_CLEARED_BY_UDF", "HARMONIZED_BUFFER_RESTORED"])
+        ].copy()
+        display_cleared = pd.DataFrame(
+            {
+                "ASN Line ID": cleared_asns["asn_line_id"],
+                "PO Number": cleared_asns["po_number_ref"],
+                "Supplier": cleared_asns["supplier_name"],
+                "Raw Payload Anomaly": cleared_asns["anomaly_type"],
+                "UDF Harmonization": cleared_asns["raw_supplier_sku"] + " -> " + cleared_asns["resolved_part_num"],
+                "Apparent Legacy Threat": cleared_asns["revenue_at_risk_legacy_inr"].apply(format_currency),
+                "Outcome": cleared_asns["operational_verdict"],
+                "Avoided Panic Freight": cleared_asns["avoided_panic_freight_inr"].apply(
+                    lambda v: f"{format_currency(v)} Saved" if v > 0 else "Buffer Protected"
+                ),
+            }
+        )
+        st.dataframe(display_cleared, use_container_width=True, hide_index=True)

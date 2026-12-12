@@ -179,5 +179,74 @@ def test_chaos_simulation_preset_callbacks() -> None:
         assert state_mock["sim_demand_surge"] == 1.00
 
 
+def test_streamlit_cockpit_empty_workspace(tmp_path, monkeypatch) -> None:
+    """Executes main() end-to-end on a clean empty workspace (TONOPLAST_DEMO_MODE=false)."""
+    from tonoplast.app.app import get_client, main
+    from tonoplast.engine import reset_shared_clients
+
+    monkeypatch.setenv("DATA_OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setenv("TONOPLAST_DB_PATH", ":memory:")
+    monkeypatch.setenv("TONOPLAST_DEMO_MODE", "false")
+    reset_shared_clients()
+    try:
+        client = get_client()
+        assert client.demo_mode is False
+        marts = client.compute_analytical_marts()
+        assert len(marts["triage_queue"]) == 0
+        assert len(marts["bom_risk_mart"]) == 0
+        assert len(marts["inventory_mart"]) == 0
+        assert marts["financial_roi_mart"]["headline_roi_x"] == 0.0
+        assert marts["financial_roi_mart"]["avoided_panic_freight_inr"] == 0.0
+        main()
+    finally:
+        reset_shared_clients()
+
+
+def test_currency_formatting_and_usd_cockpit_execution(tmp_path, monkeypatch) -> None:
+    """Verifies multi-currency/locale formatting and non-INR cockpit headless execution."""
+    from tonoplast.app.app import get_client, main
+    from tonoplast.app.theme import currency_scale_unit, format_currency, summarize_workspace_metrics
+    from tonoplast.engine import reset_shared_clients
+    from tonoplast.engine.domain_config import WorkspaceConfig
+
+    usd_ws = WorkspaceConfig(
+        facility_name="US Plant-1",
+        planner_role="Materials Lead",
+        currency_code="USD",
+        currency_symbol="$",
+        timezone="America/Chicago",
+        number_format="auto",
+    )
+    assert format_currency(52_900_000, workspace=usd_ws) == "$52.90 M"
+    assert format_currency(-1_250_000, workspace=usd_ws) == "-$1.25 M"
+    assert format_currency(45_000, workspace=usd_ws) == "$45,000"
+    assert currency_scale_unit(workspace=usd_ws) == ("M", 1_000_000.0, "$")
+
+    inr_ws = WorkspaceConfig(currency_code="INR", currency_symbol="Rs", number_format="auto")
+    assert format_currency(52_900_000, workspace=inr_ws) == "Rs 5.29 Cr"
+    assert format_currency(135_000, workspace=inr_ws) == "Rs 1.35 L"
+    assert currency_scale_unit(workspace=inr_ws) == ("Cr", 10_000_000.0, "Rs")
+
+    monkeypatch.setenv("DATA_OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setenv("TONOPLAST_DB_PATH", ":memory:")
+    monkeypatch.setenv("TONOPLAST_DEMO_MODE", "true")
+    monkeypatch.setenv("TONOPLAST_CURRENCY_CODE", "USD")
+    monkeypatch.delenv("TONOPLAST_CURRENCY_SYMBOL", raising=False)
+    monkeypatch.setenv("TONOPLAST_TIMEZONE", "America/New_York")
+    reset_shared_clients()
+    try:
+        cfg = WorkspaceConfig.from_env()
+        assert cfg.currency_symbol == "$"
+        assert format_currency(5_000_000) == "$5.00 M"
+        client = get_client()
+        marts = client.compute_analytical_marts()
+        stats = summarize_workspace_metrics(marts, client)
+        assert stats["quarantined_count"] == 13
+        assert stats["total_lines"] == 4
+        main()
+    finally:
+        reset_shared_clients()
+
+
 
 

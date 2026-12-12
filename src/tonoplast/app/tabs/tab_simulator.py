@@ -17,7 +17,8 @@ from tonoplast.app.theme import (
     COLOR_TEXT_PRIMARY,
     COLOR_TEXT_SECONDARY,
     apply_tonoplast_theme,
-    format_inr_crore_lakh,
+    currency_scale_unit,
+    format_currency,
 )
 from tonoplast.engine import TonoplastClient
 
@@ -74,9 +75,9 @@ def render_scenario_simulator_tab(
         )
     st.subheader("Interactive 'What-If' Chaos Simulator: Real-Time In-DB Stress Testing")
     st.caption(
-        "Automotive supply chains face simultaneous compound disruptions: transit roadblocks, "
-        "metallurgy casting porosity at Tier-2 foundries, and sudden OEM assembly line throughput surges. "
-        "DuckDB evaluates multi-table joins, harmonization UDFs, and starvation horizons sub-second in columnar RAM."
+        "Operations face simultaneous compound disruptions: carrier transit delays, supplier QA holds, "
+        "and sudden production throughput surges. DuckDB evaluates multi-table joins, harmonization UDFs, "
+        "and starvation horizons sub-second in columnar RAM."
     )
 
     # 1. 1-Click Crisis Presets
@@ -94,31 +95,31 @@ def render_scenario_simulator_tab(
         "🟢 Baseline Operations",
         on_click=apply_chaos_preset,
         args=(0, 0, 1.00),
-        help="Reset all disruption parameters to normal Monday operations (0 delay, 0% defects, 1.0x surge)",
+        help="Reset all disruption parameters to normal operations (0 delay, 0% defects, 1.0x surge)",
         use_container_width=True,
     )
 
     col_b2.button(
-        "🌧️ Western Ghats Monsoon",
+        "🚚 Severe Transit Delay (+3d)",
         on_click=apply_chaos_preset,
         args=(3, 5, 1.00),
-        help="NH-48 Ghat highway landslides causing +3 days transit delay & 5% transit damage",
+        help="Carrier corridor disruptions causing +3 days transit delay & 5% transit damage",
         use_container_width=True,
     )
 
     col_b3.button(
-        "⚙️ Foundry Porosity Crisis",
+        "⚙️ Supplier Quality Hold (35%)",
         on_click=apply_chaos_preset,
         args=(1, 35, 1.00),
-        help="Tier-2 engine casting porosity defect spike (35% quarantine reject, +1 day delay)",
+        help="Incoming QA inspection hold spike (35% quarantine reject, +1 day delay)",
         use_container_width=True,
     )
 
     col_b4.button(
-        "📈 Festive OEM Demand Surge",
+        "📈 Peak Demand Surge (1.35x)",
         on_click=apply_chaos_preset,
         args=(2, 15, 1.35),
-        help="Festival season production surge (+35% assembly throughput, +2 days delay, 15% quarantine)",
+        help="Peak demand production surge (+35% assembly throughput, +2 days delay, 15% quarantine)",
         use_container_width=True,
     )
 
@@ -194,12 +195,18 @@ def render_scenario_simulator_tab(
     sim_exp = float(sim_roi["total_stoppage_exposure_inr"])
     delta_exp = float(sim_results["delta_total_exposure_inr"])
 
-    base_min_hrs = float(base_bom["hours_to_starvation_harmonized"].min())
-    sim_min_hrs = float(sim_bom["hours_to_starvation_harmonized"].min())
+    def _min_hrs(df: pd.DataFrame) -> float:
+        if len(df) == 0 or "hours_to_starvation_harmonized" not in df.columns:
+            return 48.0
+        vals = pd.to_numeric(df["hours_to_starvation_harmonized"], errors="coerce").dropna()
+        return float(vals.min()) if len(vals) > 0 else 48.0
+
+    base_min_hrs = _min_hrs(base_bom)
+    sim_min_hrs = _min_hrs(sim_bom)
     delta_hrs = round(sim_min_hrs - base_min_hrs, 1)
 
-    base_short_count = int((base_bom["true_net_deficit_qty"] > 0).sum())
-    sim_short_count = int((sim_bom["true_net_deficit_qty"] > 0).sum())
+    base_short_count = int((base_bom["true_net_deficit_qty"] > 0).sum()) if len(base_bom) > 0 else 0
+    sim_short_count = int((sim_bom["true_net_deficit_qty"] > 0).sum()) if len(sim_bom) > 0 else 0
     delta_short = sim_short_count - base_short_count
 
     is_chaos_active = (sim_delay > 0 or sim_quar > 0 or sim_surge > 1.00)
@@ -236,14 +243,14 @@ def render_scenario_simulator_tab(
     m1, m2, m3, m4 = st.columns(4)
     m1.metric(
         "Simulated Revenue at Risk",
-        format_inr_crore_lakh(sim_net),
-        f"+{format_inr_crore_lakh(delta_net)} Escalation" if delta_net > 0 else f"Baseline ({format_inr_crore_lakh(base_net_val)})",
+        format_currency(sim_net),
+        f"+{format_currency(delta_net)} Escalation" if delta_net > 0 else f"Baseline ({format_currency(base_net_val)})",
         delta_color="inverse",
     )
     m2.metric(
         "Total Inaction Exposure",
-        format_inr_crore_lakh(sim_exp),
-        f"+{format_inr_crore_lakh(delta_exp)} Downtime Loss" if delta_exp > 0 else f"Baseline ({format_inr_crore_lakh(base_exp_val)})",
+        format_currency(sim_exp),
+        f"+{format_currency(delta_exp)} Downtime Loss" if delta_exp > 0 else f"Baseline ({format_currency(base_exp_val)})",
         delta_color="inverse",
     )
     m3.metric(
@@ -261,6 +268,12 @@ def render_scenario_simulator_tab(
 
     # 5. Visualizations with generous spacing & clean separation
     st.markdown("<div style='margin-top: 1.5rem;'></div>", unsafe_allow_html=True)
+    if len(base_bom) == 0 or len(sim_bom) == 0:
+        st.info(
+            "Upload `ITEM_MASTER`, `BILL_OF_MATERIALS`, and `PRODUCTION_SCHEDULES` in Tab "
+            "**6. Data Import & SQL** to run what-if line starvation stress tests."
+        )
+        return
     col_v1, col_v2 = st.columns([1, 1])
 
     with col_v1:
@@ -355,15 +368,17 @@ def render_scenario_simulator_tab(
             "4. Surge Output Demand": "4. Demand<br>Surge",
             "Total Simulated Exposure": "Total Net<br>Exposure",
         }
+        unit_suffix, divisor, sym = currency_scale_unit()
+        sym_prefix = f"{sym} " if any(ch.isalpha() for ch in sym) else sym
         stages = [label_map.get(d["Stage"], d["Stage"]) for d in wf_data]
         amounts = [d["Amount"] for d in wf_data]
-        amounts_cr = [round(a / 10_000_000.0, 2) for a in amounts]
+        amounts_scaled = [round(a / divisor, 2) for a in amounts]
         measures = [d["Type"] for d in wf_data]
 
         text_amounts = []
         for i, a in enumerate(amounts):
             if abs(a) > 1000 or measures[i] == "total":
-                text_amounts.append(format_inr_crore_lakh(a))
+                text_amounts.append(format_currency(a))
             else:
                 text_amounts.append("")
 
@@ -375,7 +390,7 @@ def render_scenario_simulator_tab(
                 x=stages,
                 textposition="outside",
                 text=text_amounts,
-                y=amounts_cr,
+                y=amounts_scaled,
                 cliponaxis=False,
                 textfont=dict(size=10, color=COLOR_TEXT_PRIMARY),
                 connector={"line": {"color": COLOR_BORDER, "width": 1.5, "dash": "dot"}},
@@ -385,7 +400,7 @@ def render_scenario_simulator_tab(
             )
         )
         fig_wf = apply_tonoplast_theme(fig_wf, height=390)
-        max_cr = max(amounts_cr) if amounts_cr else 6.0
+        max_scaled = max(amounts_scaled) if amounts_scaled else 6.0
         fig_wf.update_layout(
             margin=dict(l=44, r=16, t=28, b=65),
             xaxis=dict(
@@ -394,11 +409,11 @@ def render_scenario_simulator_tab(
                 title=None,
             ),
             yaxis=dict(
-                title=dict(text="Escalated Exposure (₹ Cr)", font=dict(size=10, color=COLOR_TEXT_SECONDARY)),
+                title=dict(text=f"Escalated Exposure ({sym} {unit_suffix})", font=dict(size=10, color=COLOR_TEXT_SECONDARY)),
                 tickfont=dict(size=10, color=COLOR_TEXT_SECONDARY),
-                ticksuffix=" Cr",
-                tickprefix="₹",
-                range=[0, max(max_cr * 1.25, 6.0)],
+                ticksuffix=f" {unit_suffix}",
+                tickprefix=sym_prefix,
+                range=[0, max(max_scaled * 1.25, 6.0)],
             ),
         )
         st.plotly_chart(fig_wf, use_container_width=True)
@@ -436,9 +451,9 @@ def render_scenario_simulator_tab(
             "Baseline Run Hrs": sim_display_df["base_hrs_to_stop"].apply(lambda v: f"{v:.1f} hrs"),
             "Simulated Run Hrs": sim_display_df["hours_to_starvation_harmonized"].apply(lambda v: f"{v:.1f} hrs"),
             "Simulated Deficit Qty": sim_display_df["true_net_deficit_qty"].apply(lambda v: f"{v:,.0f}" if v > 0 else "0 (Balanced)"),
-            "Revenue at Risk": sim_display_df["revenue_at_risk_net_inr"].apply(format_inr_crore_lakh),
-            "Plant Idle Loss": sim_display_df["plant_idle_cost_inr"].apply(format_inr_crore_lakh),
-            "Total Inaction Loss": sim_display_df["total_stoppage_exposure_inr"].apply(format_inr_crore_lakh),
+            "Revenue at Risk": sim_display_df["revenue_at_risk_net_inr"].apply(format_currency),
+            "Plant Idle Loss": sim_display_df["plant_idle_cost_inr"].apply(format_currency),
+            "Total Inaction Loss": sim_display_df["total_stoppage_exposure_inr"].apply(format_currency),
             "Recommended Action": sim_display_df["recommended_action"],
         }
     )

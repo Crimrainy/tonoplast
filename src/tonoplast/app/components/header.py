@@ -13,7 +13,7 @@ from tonoplast.app.theme import (
     COLOR_TEXT_PRIMARY,
     COLOR_TEXT_SECONDARY,
 )
-from tonoplast.engine.domain_config import DEFAULT_WORKSPACE
+from tonoplast.engine.domain_config import WorkspaceConfig
 
 
 def render_header(project_root: Path | None = None) -> None:
@@ -21,6 +21,7 @@ def render_header(project_root: Path | None = None) -> None:
     if project_root is None:
         project_root = Path(__file__).resolve().parents[4]
     logo_path = project_root / "assets" / "logo.png"
+    ws = WorkspaceConfig.from_env()
 
     col_logo, col_title, col_meta = st.columns([0.42, 7.33, 4.25])
     with col_logo:
@@ -48,10 +49,10 @@ def render_header(project_root: Path | None = None) -> None:
             f"""
             <div style="text-align: right; padding-top: 0px;">
                 <span style="background-color: {COLOR_SURFACE}; color: {COLOR_TEXT_PRIMARY}; font-size: 0.72rem; font-weight: 600; padding: 4px 10px; border-radius: 6px; border: 1px solid {COLOR_BORDER}; white-space: nowrap; letter-spacing: 0.3px; box-shadow: 0 1px 2px rgba(24, 61, 50, 0.03);">
-                    {DEFAULT_WORKSPACE.facility_name}
+                    {ws.facility_name}
                 </span>
                 <div style="font-size: 0.70rem; color: {COLOR_TEXT_SECONDARY}; margin-top: 3px;">
-                    Role: {DEFAULT_WORKSPACE.planner_role}
+                    {ws.planner_role} &bull; {ws.currency_code} ({ws.currency_symbol}) &bull; {ws.timezone}
                 </div>
             </div>
             """,

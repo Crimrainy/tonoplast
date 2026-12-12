@@ -16,7 +16,7 @@ import threading
 import uvicorn
 from streamlit.web import cli as stcli
 
-from tonoplast.engine import TonoplastClient
+from tonoplast.engine import get_shared_client
 
 
 class _ThreadedUvicornServer(uvicorn.Server):
@@ -29,13 +29,17 @@ class _ThreadedUvicornServer(uvicorn.Server):
 def main() -> None:
     data_dir = os.getenv("DATA_OUTPUT_DIR", "data/raw")
     db_path = os.getenv("TONOPLAST_DB_PATH", "data/tonoplast_db.duckdb")
+    os.environ.setdefault("DATA_OUTPUT_DIR", data_dir)
+    os.environ.setdefault("TONOPLAST_DB_PATH", db_path)
     api_port = int(os.getenv("TONOPLAST_API_PORT", "8000"))
     ui_port = os.getenv("STREAMLIT_SERVER_PORT", "8501")
 
-    client = TonoplastClient(data_dir=data_dir, db_path=db_path)
+    client = get_shared_client(data_dir=data_dir, db_path=db_path)
     mode, ms = client.bootstrap_schema_and_data()
-    print(f"[Tonoplast Boot] Ready ({mode}) in {ms:.2f} ms. Schema: {client.sql_schema}")
-    client.close()
+    print(
+        f"[Tonoplast Boot] Ready ({mode}, demo_mode={client.demo_mode}) "
+        f"in {ms:.2f} ms. Schema: {client.sql_schema}"
+    )
 
     print(f"[Tonoplast Boot] Starting REST API + Swagger docs on http://0.0.0.0:{api_port}/docs")
     api_config = uvicorn.Config(
@@ -62,6 +66,7 @@ def main() -> None:
     finally:
         api_server.should_exit = True
         api_thread.join(timeout=5.0)
+        client.close()
 
 
 if __name__ == "__main__":

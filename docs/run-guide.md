@@ -35,6 +35,14 @@ Copy-Item .env.example .env
 
 ### Launch Services Locally
 
+Run both the **FastAPI REST Server (`:8000`)** and **Streamlit Cockpit UI (`:8501`)** together in a single process sharing one synchronized DuckDB engine and lock:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/entrypoint.py
+```
+
+Or launch either service individually (set `TONOPLAST_DB_PATH=:memory:` if launching both in separate terminals on the same machine):
+
 - **Streamlit Cockpit UI**:
   ```powershell
   .\.venv\Scripts\python.exe -m streamlit run src/tonoplast/app/app.py
@@ -46,14 +54,35 @@ Copy-Item .env.example .env
 
 ---
 
-## 3. Importing Real Supplier & Plant Data (CSV / Excel)
+## 3. Clean Plant Startup (`TONOPLAST_DEMO_MODE=false`) & Importing Real Data
 
-Upload `.csv` or `.xlsx` sheets using either **Tab 6 (`6. Data Import & SQL`)** in the Cockpit UI or the REST API:
+To start with an empty workspace (zero synthetic automotive demo rows), set `TONOPLAST_DEMO_MODE=false` in `.env` or your Docker environment:
+
+```powershell
+$env:TONOPLAST_DEMO_MODE = "false"
+.\.venv\Scripts\python.exe scripts/entrypoint.py
+```
+
+Download blank CSV or multi-sheet Excel templates from **Tab 6 (`6. Data Import & SQL`)** or the REST API:
 
 ```bash
+# Download an 8-sheet starter Excel workbook (guide + 8 canonical sheets)
+curl -o tonoplast_starter_templates.xlsx "http://localhost:8000/api/v1/templates?include_examples=true"
+
+# Upload a supplier CSV/XLSX sheet
 curl -X POST http://localhost:8000/api/v1/ingest/ASN_LINES_RAW \
   -F "file=@path/to/supplier_dispatches.xlsx"
+
+# Download the 5-sheet Excel Reconciliation & Discrepancy Pack
+curl -o tonoplast_reconciliation_pack.xlsx http://localhost:8000/api/v1/export/reconciliation
 ```
+
+### Multi-Currency & Locale Configuration
+Configure `TONOPLAST_CURRENCY_CODE` (`INR`, `USD`, `EUR`, `GBP`), optional `TONOPLAST_CURRENCY_SYMBOL`, `TONOPLAST_TIMEZONE`, and `TONOPLAST_NUMBER_FORMAT` (`auto`, `indian`, or `compact`) in `.env` or container environment variables.
+
+### Optional API Authentication & Upload Limits
+- Set `TONOPLAST_API_KEY` to require `Authorization: Bearer <key>` or `X-API-Key: <key>` on all `/api/v1/*` routes (`/health` remains open for container probes).
+- Set `TONOPLAST_MAX_UPLOAD_MB` (default `25`) to cap CSV/Excel upload size and `TONOPLAST_CORS_ORIGINS` (comma-separated origins) to allow cross-origin browser API calls.
 
 Supported tables (`TABLE_SCHEMAS` in [`src/tonoplast/ingestion/loader.py`](../src/tonoplast/ingestion/loader.py)):
 - `ASN_LINES_RAW`

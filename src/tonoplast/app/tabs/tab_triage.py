@@ -13,10 +13,12 @@ from tonoplast.app.theme import (
     COLOR_SURFACE,
     COLOR_TEXT_PRIMARY,
     COLOR_TEXT_SECONDARY,
-    format_inr_crore_lakh,
+    format_currency,
     safe_float,
+    summarize_workspace_metrics,
 )
 from tonoplast.engine import TonoplastClient
+from tonoplast.engine.domain_config import HOT_SHOT_BENCHMARK_FREIGHT_INR
 
 DEFECT_LABELS = {
     "SKU_DRIFT_AND_UOM_BOX": "Alias SKU + Box-100",
@@ -87,8 +89,26 @@ def render_triage_tab(
         ascending=[False, True],
     )
 
-    # 1. Actionable Queue Header & Urgency Filter
-    col_t_title, col_t_filter = st.columns([1.5, 1.0], vertical_alignment="center")
+    if len(triage_df) == 0:
+        st.subheader(
+            "Actionable Shortage-Risk Queue & Fast Triage"
+            if is_tonoplast
+            else "Gate Quarantine Log (Traditional ERP Batch Rejections)"
+        )
+        st.info(
+            "No quarantined inbound ASNs in workspace. Upload `ASN_LINES_RAW` and "
+            "`PURCHASE_ORDER_LINES` in Tab **6. Data Import & SQL**, or load the sample "
+            "demo dataset from the sidebar."
+        )
+        return
+
+    stats = summarize_workspace_metrics(marts, client)
+    total_cnt = stats["quarantined_count"]
+    threat_cnt = stats["active_threats_count"]
+    cleared_cnt = stats["cleared_udf_count"]
+
+    # 1. Actionable Queue Header & Urgency Filter + Reconciliation Pack Export
+    col_t_title, col_t_filter, col_t_export = st.columns([1.35, 1.0, 0.55], vertical_alignment="center")
     with col_t_title:
         title_text = (
             "Actionable Shortage-Risk Queue &amp; Fast Triage"
@@ -98,7 +118,7 @@ def render_triage_tab(
         sub_text = (
             "Ranked by plant halt urgency and net revenue threatened over the next 48 hours."
             if is_tonoplast
-            else "All 13 supplier shipments rejected at factory gate by legacy ETL. Zero stock credited to assembly lines."
+            else f"All {total_cnt} supplier shipment(s) rejected at gate by legacy ETL. Zero stock credited to lines."
         )
         st.markdown(
             f"""
@@ -114,15 +134,18 @@ def render_triage_tab(
 
     with col_t_filter:
         if is_tonoplast:
+            opt_all = f"All Quarantined ({total_cnt})"
+            opt_threat = f"🔴 Active Threats ({threat_cnt})"
+            opt_cleared = f"🟢 Cleared ({cleared_cnt})"
             urgency_filter = st.radio(
                 "Filter Stream:",
-                ["All Quarantined (13 ASNs)", "🔴 Active Threats (7)", "🟢 Cleared by UDF (6)"],
+                [opt_all, opt_threat, opt_cleared],
                 horizontal=True,
                 label_visibility="collapsed",
             )
-            if urgency_filter == "🔴 Active Threats (7)":
+            if urgency_filter == opt_threat:
                 filtered_df = triage_df[triage_df["revenue_at_risk_net_inr"] > 0]
-            elif urgency_filter == "🟢 Cleared by UDF (6)":
+            elif urgency_filter == opt_cleared:
                 filtered_df = triage_df[
                     triage_df["operational_verdict"].isin(
                         ["FALSE_STARVATION_CLEARED_BY_UDF", "HARMONIZED_BUFFER_RESTORED"]
@@ -133,11 +156,21 @@ def render_triage_tab(
         else:
             urgency_filter = st.radio(
                 "Filter Stream:",
-                ["🔴 All 13 Shipments Rejected (Zero Stock)", "🔴 Emergency Line Shutdowns (13)"],
+                [f"🔴 All Dispatches Rejected ({total_cnt})", f"🔴 Blocked Deliveries ({total_cnt})"],
                 horizontal=True,
                 label_visibility="collapsed",
             )
             filtered_df = triage_df
+
+    with col_t_export:
+        st.download_button(
+            "📥 Export Workbook (.xlsx)",
+            data=client.export_reconciliation_workbook(),
+            file_name="tonoplast_reconciliation_pack.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True,
+            key="export_reconciliation_triage",
+        )
 
     if len(filtered_df) == 0:
         filtered_df = triage_df
@@ -161,7 +194,7 @@ def render_triage_tab(
 
     def format_legacy_alarm(row: pd.Series) -> str:
         alarm = safe_float(row["revenue_at_risk_legacy_inr"])
-        return f"REJECTED ({format_inr_crore_lakh(alarm)})" if alarm > 0 else "REJECTED AT GATE (Dirty Data)"
+        return f"REJECTED ({format_currency(alarm)})" if alarm > 0 else "REJECTED AT GATE (Dirty Data)"
 
     if is_tonoplast:
         # Tonoplast In-DB Harmonized Table (with Harmonized In-DB and True Net Risk)
@@ -195,10 +228,10 @@ def render_triage_tab(
             net = safe_float(row["revenue_at_risk_net_inr"])
             alarm = safe_float(row["revenue_at_risk_legacy_inr"])
             if net > 0:
-                return format_inr_crore_lakh(net)
+                return format_currency(net)
             if alarm > 0:
-                return "Rs 0.00 (Cleared)"
-            return "Rs 0.00 (Unblocked)"
+                return f"{format_currency(0.0)} (Cleared)"
+            return f"{format_currency(0.0)} (Unblocked)"
 
         display_df = pd.DataFrame(
             {
@@ -225,7 +258,7 @@ def render_triage_tab(
                 "ETL Rejection Cause": filtered_df["anomaly_type"].map(DEFECT_DESCRIPTIONS_LEGACY).fillna(filtered_df["anomaly_type"]),
                 "Affected Assembly Line": filtered_df["affected_lines"],
                 "ERP Line Verdict": ["ZERO STOCK CREDITED (HALT)"] * len(filtered_df),
-                "Revenue Threatened": filtered_df["revenue_at_risk_legacy_inr"].map(format_inr_crore_lakh),
+                "Revenue Threatened": filtered_df["revenue_at_risk_legacy_inr"].map(format_currency),
             }
         )
 
@@ -255,7 +288,7 @@ def render_triage_tab(
                 f"⚡ {x} | PO: {filtered_df.loc[filtered_df['asn_line_id'] == x, 'po_number_ref'].values[0]} | "
                 f"Supplier: {filtered_df.loc[filtered_df['asn_line_id'] == x, 'supplier_name'].values[0]} | "
                 f"Line: {filtered_df.loc[filtered_df['asn_line_id'] == x, 'affected_lines'].values[0]} | "
-                f"Exposure: {format_inr_crore_lakh(filtered_df.loc[filtered_df['asn_line_id'] == x, 'revenue_at_risk_net_inr'].values[0])}"
+                f"Exposure: {format_currency(filtered_df.loc[filtered_df['asn_line_id'] == x, 'revenue_at_risk_net_inr'].values[0])}"
             ),
             label_visibility="collapsed",
         )
@@ -299,14 +332,18 @@ def render_triage_tab(
             halt_color = COLOR_DANGER if hrs_stop < 24.0 else COLOR_BRAND_PRIMARY
             shift_tag = "🚨 Shift 1 Critical" if hrs_stop <= 8.0 else ("⚠️ Shift 2 Warning" if hrs_stop <= 16.0 else "🟢 Shift 3+ Safe")
             roi_disp = f"{sel_row['mitigation_roi_x']:,.0f}x" if sel_row["mitigation_roi_x"] > 0 else "N/A"
-            freight_disp = f"Rs {sel_row['expedited_freight_cost_inr']:,.0f}" if sel_row["expedited_freight_cost_inr"] > 0 else "Rs 45,000"
+            freight_disp = (
+                format_currency(sel_row["expedited_freight_cost_inr"])
+                if sel_row["expedited_freight_cost_inr"] > 0
+                else format_currency(HOT_SHOT_BENCHMARK_FREIGHT_INR)
+            )
             st.markdown(
                 f"""
                 <div class="tonoplast-tile">
                     <div class="tonoplast-tile-title">3. Line Halt Risk &amp; Freight Trade-Off</div>
                     <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Assembly Line:</span><span class="tonoplast-tile-val">{sel_row['affected_lines']}</span></div>
                     <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Starvation Phase:</span><span class="tonoplast-tile-val" style="color: {halt_color}; font-weight: 700;">{shift_tag} ({hrs_stop:.1f}h)</span></div>
-                    <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Plant Downtime Loss:</span><span class="tonoplast-tile-val" style="color: {COLOR_DANGER}; font-weight: 700;">{format_inr_crore_lakh(sel_row['total_stoppage_exposure_inr'])}</span></div>
+                    <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Plant Downtime Loss:</span><span class="tonoplast-tile-val" style="color: {COLOR_DANGER}; font-weight: 700;">{format_currency(sel_row['total_stoppage_exposure_inr'])}</span></div>
                     <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Hot-Shot Freight:</span><span class="tonoplast-tile-val">{freight_disp}</span></div>
                     <div class="tonoplast-tile-row"><span class="tonoplast-tile-label">Mitigation ROI:</span><span class="tonoplast-tile-val" style="color: {COLOR_BRAND_PRIMARY}; font-size: 0.88rem; font-weight: 700;">{roi_disp}</span></div>
                 </div>

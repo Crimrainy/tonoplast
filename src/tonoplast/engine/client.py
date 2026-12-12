@@ -8,8 +8,9 @@ contexts and cryptographic SHA-256 override auditing.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import hashlib
+from io import BytesIO
 import os
 from pathlib import Path
 import re
@@ -29,6 +30,56 @@ load_dotenv()
 GENESIS_HASH: str = "GENESIS_HASH_BLOCK_" + ("0" * 45)
 _DUCKDB_LOCK = threading.RLock()
 _ATTACHED_POOLS: Dict[str, list[Any]] = {}
+_SHARED_CLIENTS: Dict[Tuple[str, str, str], "TonoplastClient"] = {}
+
+
+def _is_duckdb_lock_error(exc: Exception) -> bool:
+    msg = str(exc).lower()
+    return "being used by another process" in msg or "conflicting lock" in msg
+
+
+def get_shared_client(
+    data_dir: str | None = None,
+    db_path: str | None = None,
+    schema: str | None = None,
+    demo_mode: bool | None = None,
+) -> "TonoplastClient":
+    """Return the process-wide singleton TonoplastClient for a workspace target."""
+    cfg = domain_config.WorkspaceConfig.from_env()
+    resolved_dir = str(Path(data_dir or os.getenv("DATA_OUTPUT_DIR", "data/raw")).resolve())
+    raw_db = db_path if db_path is not None else os.getenv("TONOPLAST_DB_PATH", ":memory:")
+    resolved_db = ":memory:" if raw_db == ":memory:" else str(Path(raw_db).resolve())
+    resolved_schema = (schema or os.getenv("TONOPLAST_SCHEMA", cfg.schema_name)).strip()
+    cache_key = (resolved_dir, resolved_db, resolved_schema.lower())
+
+    with _DUCKDB_LOCK:
+        client = _SHARED_CLIENTS.get(cache_key)
+        if client is None:
+            client = TonoplastClient(
+                data_dir=resolved_dir,
+                db_path=raw_db if raw_db == ":memory:" else resolved_db,
+                schema=resolved_schema,
+                demo_mode=cfg.demo_mode if demo_mode is None else bool(demo_mode),
+            )
+            _SHARED_CLIENTS[cache_key] = client
+        elif demo_mode is not None and client.state_version == 0 and not client.tables:
+            client.demo_mode = bool(demo_mode)
+
+        if client.conn is None:
+            client.connect()
+        return client
+
+
+def reset_shared_clients() -> None:
+    """Close and clear all process-wide shared clients (primarily for tests)."""
+    with _DUCKDB_LOCK:
+        clients = list(_SHARED_CLIENTS.values())
+        _SHARED_CLIENTS.clear()
+        for client in clients:
+            try:
+                client.close()
+            except Exception:
+                pass
 
 
 class DatabaseBootstrapError(RuntimeError):
@@ -47,14 +98,152 @@ class TonoplastClient:
     starvation & financial marts cleanly.
     """
 
+    REQUIRED_TABLE_KEYS: Tuple[str, ...] = (
+        "SUPPLIER_MASTER",
+        "ITEM_MASTER",
+        "BILL_OF_MATERIALS",
+        "PRODUCTION_SCHEDULES",
+        "WAREHOUSE_INVENTORY_LEDGER",
+        "PURCHASE_ORDER_LINES",
+        "ASN_LINES_RAW",
+        "ASN_PLANNER_OVERRIDES",
+        "SUPPLIER_CATALOG_CROSS_REF",
+    )
+
+    _TABLE_COLUMNS: Dict[str, Tuple[str, ...]] = {
+        "SUPPLIER_MASTER": (
+            "supplier_id",
+            "supplier_name",
+            "tier_level",
+            "industrial_cluster",
+            "state_code",
+            "integration_channel",
+            "default_date_format",
+            "historical_otd_rate",
+            "avg_lead_time_drift_days",
+        ),
+        "ITEM_MASTER": (
+            "internal_part_num",
+            "part_description",
+            "part_category",
+            "base_uom",
+            "standard_pack_size_ea",
+            "unit_weight_kg",
+            "standard_cost_inr",
+            "safety_stock_qty",
+            "planned_lead_time_days",
+            "criticality_class",
+        ),
+        "BILL_OF_MATERIALS": (
+            "bom_id",
+            "parent_part_num",
+            "component_part_num",
+            "qty_per_assembly",
+            "scrap_allowance_pct",
+            "bom_level",
+            "assembly_station_code",
+        ),
+        "PRODUCTION_SCHEDULES": (
+            "schedule_id",
+            "assembly_line_id",
+            "assembly_line_name",
+            "parent_part_num",
+            "scheduled_start_ts",
+            "scheduled_end_ts",
+            "planned_output_units",
+            "finished_unit_value_inr",
+            "downtime_burn_rate_inr_hr",
+            "schedule_status",
+        ),
+        "WAREHOUSE_INVENTORY_LEDGER": (
+            "ledger_id",
+            "facility_code",
+            "storage_bin_id",
+            "internal_part_num",
+            "erp_system_on_hand_qty",
+            "wms_physical_counted_qty",
+            "allocated_to_prod_qty",
+            "quality_hold_qty",
+            "last_cycle_count_ts",
+        ),
+        "PURCHASE_ORDER_LINES": (
+            "po_line_id",
+            "po_number",
+            "line_number",
+            "supplier_id",
+            "internal_part_num",
+            "ordered_qty",
+            "ordered_uom",
+            "unit_price_inr",
+            "order_date",
+            "promised_delivery_date",
+            "po_line_status",
+        ),
+        "ASN_LINES_RAW": (
+            "asn_line_id",
+            "asn_number",
+            "supplier_id",
+            "po_number_ref",
+            "po_line_number_ref",
+            "raw_supplier_sku",
+            "raw_shipped_qty",
+            "raw_shipped_uom",
+            "raw_shipment_date",
+            "raw_eta_date",
+            "carrier_name",
+            "vehicle_lorry_no",
+            "source_format",
+            "legacy_etl_status",
+            "anomaly_type",
+            "ingested_at",
+        ),
+        "ASN_PLANNER_OVERRIDES": (
+            "asn_line_id",
+            "resolved_part_num",
+            "normalized_qty",
+            "normalized_uom",
+            "normalized_eta_date",
+            "resolution_action",
+            "resolved_by",
+            "resolved_at",
+        ),
+        "SUPPLIER_CATALOG_CROSS_REF": (
+            "cross_ref_id",
+            "supplier_id",
+            "supplier_part_num",
+            "clean_supplier_part_num",
+            "internal_part_num",
+            "mapping_confidence",
+            "is_active",
+            "effective_date",
+        ),
+        "AUDIT_LOG_LEDGER": (
+            "event_id",
+            "event_type",
+            "asn_line_id",
+            "resolved_part_num",
+            "normalized_qty",
+            "normalized_uom",
+            "action",
+            "operator_id",
+            "timestamp",
+            "sha256_hash",
+            "prev_hash",
+        ),
+    }
+
     def __init__(
         self,
         data_dir: str = "data/raw",
         db_path: str | None = None,
         plugin_registry: Optional[PluginRegistry] = None,
+        schema: str | None = None,
+        demo_mode: Optional[bool] = None,
     ) -> None:
+        cfg = domain_config.WorkspaceConfig.from_env()
         self.db_path = db_path if db_path is not None else os.getenv("TONOPLAST_DB_PATH", ":memory:")
-        self.schema = os.getenv("TONOPLAST_SCHEMA", domain_config.DEFAULT_WORKSPACE.schema_name)
+        self.schema = (schema or os.getenv("TONOPLAST_SCHEMA", cfg.schema_name)).strip()
+        self.demo_mode = cfg.demo_mode if demo_mode is None else bool(demo_mode)
         self.data_dir = Path(data_dir)
         self.session_id = str(uuid.uuid4())
         self.conn: Optional[duckdb.DuckDBPyConnection] = None
@@ -66,7 +255,12 @@ class TonoplastClient:
         self._baseline_cache: Any = None
         self._udf_catalog_map: Dict[str, str] = {}
         self._attached_pool_key: str | None = None
-        self.plugins = plugin_registry or PluginRegistry()
+        self.state_version: int = 0
+        if plugin_registry is not None:
+            self.plugins = plugin_registry
+        else:
+            self.plugins = PluginRegistry()
+            self.plugins.discover_entrypoint_plugins("tonoplast.plugins")
 
     @property
     def sql_schema(self) -> str:
@@ -88,13 +282,14 @@ class TonoplastClient:
                 if self.conn is None:
                     # DuckDB forbids CREATE VIEW when file catalog stem == schema name;
                     # attach via an alias on :memory: and hand out an isolated cursor.
+                    if self.db_path != ":memory:":
+                        Path(self.db_path).resolve().parent.mkdir(parents=True, exist_ok=True)
                     if (
                         self.db_path != ":memory:"
                         and Path(self.db_path).stem.lower() == self.schema.lower()
                     ):
                         pool_key = str(Path(self.db_path).resolve())
                         if pool_key not in _ATTACHED_POOLS:
-                            Path(pool_key).parent.mkdir(parents=True, exist_ok=True)
                             root = duckdb.connect(":memory:")
                             escaped = pool_key.replace("'", "''")
                             root.execute(f"ATTACH '{escaped}' AS _tonoplast_db")
@@ -108,10 +303,18 @@ class TonoplastClient:
                         self.conn = duckdb.connect(database=self.db_path)
                     self.conn.execute(f"SET VARIABLE tonoplast_session_id = '{self.session_id}'")
             self.mode = "DUCKDB_EMBEDDED"
+            self.last_fallback_reason = None
             return True
         except Exception as exc:
             self.conn = None
-            self.last_fallback_reason = f"{type(exc).__name__}: {exc}"
+            if _is_duckdb_lock_error(exc):
+                self.last_fallback_reason = (
+                    f"{type(exc).__name__}: DuckDB file '{self.db_path}' is locked by another OS process. "
+                    "Use the unified launcher (`python scripts/entrypoint.py`) so API and UI share one process, "
+                    "or set TONOPLAST_DB_PATH=:memory: for independent processes."
+                )
+            else:
+                self.last_fallback_reason = f"{type(exc).__name__}: {exc}"
             return False
 
     def close(self) -> None:
@@ -132,61 +335,78 @@ class TonoplastClient:
                             _ATTACHED_POOLS[self._attached_pool_key][1] = count - 1
                         self._attached_pool_key = None
 
+    @classmethod
+    def _empty_table_df(cls, table_name: str) -> pd.DataFrame:
+        cols = cls._TABLE_COLUMNS.get(table_name.upper(), ())
+        return pd.DataFrame(columns=list(cols))
+
+    @classmethod
+    def _empty_audit_df(cls) -> pd.DataFrame:
+        return cls._empty_table_df("AUDIT_LOG_LEDGER")
+
     def ensure_data_loaded(self) -> Dict[str, pd.DataFrame]:
-        """Loads master & ASN tables from CSV or generates a deterministic demo dataset."""
-        required_keys = (
-            "SUPPLIER_MASTER",
-            "ITEM_MASTER",
-            "BILL_OF_MATERIALS",
-            "PRODUCTION_SCHEDULES",
-            "WAREHOUSE_INVENTORY_LEDGER",
-            "PURCHASE_ORDER_LINES",
-            "ASN_LINES_RAW",
-            "ASN_PLANNER_OVERRIDES",
-            "SUPPLIER_CATALOG_CROSS_REF",
-        )
-        if self.tables and all(k in self.tables for k in required_keys):
-            if "AUDIT_LOG_LEDGER" not in self.tables:
+        """Loads tables from CSV or initializes either deterministic demo data or clean empty tables."""
+        with _DUCKDB_LOCK:
+            if self.tables and all(k in self.tables for k in self.REQUIRED_TABLE_KEYS):
+                if "AUDIT_LOG_LEDGER" not in self.tables:
+                    self.tables["AUDIT_LOG_LEDGER"] = self._empty_audit_df()
+                return self.tables
+
+            self.data_dir.mkdir(parents=True, exist_ok=True)
+            required_files = [f"{k.lower()}.csv" for k in self.REQUIRED_TABLE_KEYS]
+            existing_flags = [(self.data_dir / f).exists() for f in required_files]
+
+            if not any(existing_flags):
+                if self.demo_mode:
+                    extra_asns = int(os.getenv("TONOPLAST_DEMO_EXTRA_ASNS", "480"))
+                    self.tables = generate_dataset(output_dir=str(self.data_dir), extra_asns=extra_asns)
+                else:
+                    self.tables = {k: self._empty_table_df(k) for k in self.REQUIRED_TABLE_KEYS}
+            else:
+                for f in required_files:
+                    t_name = f.replace(".csv", "").upper()
+                    fpath = self.data_dir / f
+                    if fpath.exists():
+                        self.tables[t_name] = pd.read_csv(fpath)
+                    else:
+                        self.tables[t_name] = self._empty_table_df(t_name)
+
+            audit_file = self.data_dir / "audit_log_ledger.csv"
+            if audit_file.exists():
+                self.tables["AUDIT_LOG_LEDGER"] = pd.read_csv(
+                    audit_file,
+                    dtype={"prev_hash": str, "sha256_hash": str, "asn_line_id": str, "event_id": str},
+                )
+            elif "AUDIT_LOG_LEDGER" not in self.tables:
                 self.tables["AUDIT_LOG_LEDGER"] = self._empty_audit_df()
+
             return self.tables
 
-        self.data_dir.mkdir(parents=True, exist_ok=True)
-        required_files = [f"{k.lower()}.csv" for k in required_keys]
-        if not all((self.data_dir / f).exists() for f in required_files):
-            self.tables = generate_dataset(output_dir=str(self.data_dir))
-        else:
-            for f in required_files:
-                t_name = f.replace(".csv", "").upper()
-                self.tables[t_name] = pd.read_csv(self.data_dir / f)
-
-        audit_file = self.data_dir / "audit_log_ledger.csv"
-        if audit_file.exists():
-            self.tables["AUDIT_LOG_LEDGER"] = pd.read_csv(
-                audit_file,
-                dtype={"prev_hash": str, "sha256_hash": str, "asn_line_id": str, "event_id": str},
-            )
-        elif "AUDIT_LOG_LEDGER" not in self.tables:
+    def load_demo_dataset(self, extra_asns: int = 480) -> Tuple[str, float]:
+        """Seed sample demo CSVs in data_dir and re-bootstrap the shared DuckDB workspace."""
+        with _DUCKDB_LOCK:
+            self.demo_mode = True
+            audit_file = self.data_dir / "audit_log_ledger.csv"
+            if audit_file.exists():
+                audit_file.unlink()
+            self.tables = generate_dataset(output_dir=str(self.data_dir), extra_asns=extra_asns)
             self.tables["AUDIT_LOG_LEDGER"] = self._empty_audit_df()
+            return self.bootstrap_schema_and_data()
 
-        return self.tables
-
-    @staticmethod
-    def _empty_audit_df() -> pd.DataFrame:
-        return pd.DataFrame(
-            columns=[
-                "event_id",
-                "event_type",
-                "asn_line_id",
-                "resolved_part_num",
-                "normalized_qty",
-                "normalized_uom",
-                "action",
-                "operator_id",
-                "timestamp",
-                "sha256_hash",
-                "prev_hash",
-            ]
-        )
+    def clear_workspace(self, delete_csvs: bool = True) -> Tuple[str, float]:
+        """Reset all workspace tables to empty schemas without synthetic demo rows."""
+        with _DUCKDB_LOCK:
+            self.demo_mode = False
+            if delete_csvs and self.data_dir.exists():
+                for table_name in (*self.REQUIRED_TABLE_KEYS, "AUDIT_LOG_LEDGER"):
+                    csv_file = self.data_dir / f"{table_name.lower()}.csv"
+                    if csv_file.exists():
+                        csv_file.unlink()
+            self.tables = {
+                k: self._empty_table_df(k)
+                for k in (*self.REQUIRED_TABLE_KEYS, "AUDIT_LOG_LEDGER")
+            }
+            return self.bootstrap_schema_and_data()
 
     def _build_catalog_map(self) -> Dict[str, str]:
         import re
@@ -340,6 +560,7 @@ class TonoplastClient:
 
             self._schema_bootstrapped = True
             self._baseline_cache = None
+            self.state_version += 1
             elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
             return self.mode, elapsed_ms
 
@@ -357,6 +578,7 @@ class TonoplastClient:
                 if key == "SUPPLIER_CATALOG_CROSS_REF":
                     self._refresh_udf_catalog_map()
             self._baseline_cache = None
+            self.state_version += 1
             return len(self.tables[key])
 
     def _fetch_df(self, sql: str) -> pd.DataFrame:
@@ -425,6 +647,13 @@ class TonoplastClient:
             "schema": self.schema,
             "db_path": self.db_path,
             "session_id": self.session_id,
+            "state_version": self.state_version,
+            "demo_mode": self.demo_mode,
+            "plugins": {
+                "discovered": list(self.plugins.discovered_plugins),
+                "connectors": sorted(self.plugins.connectors.keys()),
+                "notification_sinks": len(self.plugins.notification_sinks),
+            },
             "udf_engine": "DUCKDB_IN_PROCESS_UDFS",
             "simulation_parameters": sim_params,
             "is_simulated": bool(
@@ -440,6 +669,7 @@ class TonoplastClient:
         return (
             self.conn is not None,
             self._schema_bootstrapped,
+            self.state_version,
             len(t.get("ASN_PLANNER_OVERRIDES", [])),
             len(t.get("AUDIT_LOG_LEDGER", [])),
             len(t.get("ASN_LINES_RAW", [])),
@@ -509,9 +739,15 @@ class TonoplastClient:
                     "unrecoverable_stoppage_exposure_inr": round(idle_sum + (net_sum * domain_config.EBITDA_MARGIN_RATIO), 2),
                     "total_plant_loss_exposure_inr": net_sum + idle_sum,
                     "total_mitigation_cost_inr": freight_sum,
-                    "headline_mitigation_roi_x": round((idle_sum - domain_config.HOT_SHOT_BENCHMARK_FREIGHT_INR) / domain_config.HOT_SHOT_BENCHMARK_FREIGHT_INR, 1)
-                    if domain_config.HOT_SHOT_BENCHMARK_FREIGHT_INR > 0
-                    else 0.0,
+                    "headline_mitigation_roi_x": (
+                        round(
+                            (idle_sum - domain_config.HOT_SHOT_BENCHMARK_FREIGHT_INR)
+                            / domain_config.HOT_SHOT_BENCHMARK_FREIGHT_INR,
+                            1,
+                        )
+                        if idle_sum > 0 and domain_config.HOT_SHOT_BENCHMARK_FREIGHT_INR > 0
+                        else 0.0
+                    ),
                     "all_lines_mitigation_roi_x": round((idle_sum - freight_sum) / freight_sum, 1) if freight_sum > 0 else 0.0,
                 }
             else:
@@ -540,17 +776,34 @@ class TonoplastClient:
         }
         table_row_counts.setdefault("POLICY_PARAMETERS", 8)
 
-        total_sched_val = float((sched_df["planned_output_units"] * sched_df["finished_unit_value_inr"]).sum())
+        if len(sched_df) > 0:
+            sched_units = pd.to_numeric(sched_df["planned_output_units"], errors="coerce").fillna(0.0)
+            sched_vals = pd.to_numeric(sched_df["finished_unit_value_inr"], errors="coerce").fillna(0.0)
+            total_sched_val = float((sched_units * sched_vals).sum())
+        else:
+            total_sched_val = 0.0
+
         false_alarms_cleared_count = (
             int((triage_queue["operational_verdict"] == "FALSE_STARVATION_CLEARED_BY_UDF").sum())
             if len(triage_queue) > 0
             else 0
         )
-        avoided_panic_freight_total = max(
-            domain_config.AVOIDED_PANIC_FREIGHT_INR,
-            false_alarms_cleared_count * domain_config.HOT_SHOT_BENCHMARK_FREIGHT_INR,
-        )
+        if len(asn_joined) == 0 and len(risk_df) == 0:
+            avoided_panic_freight_total = 0.0
+        elif false_alarms_cleared_count > 0:
+            avoided_panic_freight_total = max(
+                domain_config.AVOIDED_PANIC_FREIGHT_INR,
+                false_alarms_cleared_count * domain_config.HOT_SHOT_BENCHMARK_FREIGHT_INR,
+            )
+        else:
+            avoided_panic_freight_total = 0.0
         total_freight = float(roi_row.get("total_mitigation_cost_inr", 0.0))
+        total_idle_loss = float(roi_row.get("plant_idle_overhead_at_risk_inr", 0.0))
+        headline_roi_x = (
+            float(roi_row.get("headline_mitigation_roi_x", 0.0))
+            if total_idle_loss > 0
+            else 0.0
+        )
         contrib_margin = float(roi_row.get("contribution_margin_at_risk_inr", 0.0))
         unrecov_stop = float(roi_row.get("unrecoverable_stoppage_exposure_inr", 0.0))
 
@@ -559,13 +812,13 @@ class TonoplastClient:
             "legacy_risk_inr": float(roi_row.get("legacy_pipeline_risk_inr", 0.0)),
             "net_risk_inr": float(roi_row.get("net_starvation_risk_inr", 0.0)),
             "cleared_by_udf_inr": float(roi_row.get("false_alarm_value_cleared_inr", 0.0)),
-            "total_idle_loss_inr": float(roi_row.get("plant_idle_overhead_at_risk_inr", 0.0)),
+            "total_idle_loss_inr": total_idle_loss,
             "contribution_margin_at_risk_inr": contrib_margin,
             "unrecoverable_stoppage_exposure_inr": unrecov_stop,
             "total_stoppage_exposure_inr": float(roi_row.get("total_plant_loss_exposure_inr", 0.0)),
             "benchmark_freight_inr": domain_config.HOT_SHOT_BENCHMARK_FREIGHT_INR,
             "total_freight_cost_inr": total_freight,
-            "headline_roi_x": float(roi_row.get("headline_mitigation_roi_x", 0.0)),
+            "headline_roi_x": headline_roi_x,
             "all_lines_roi_x": float(roi_row.get("all_lines_mitigation_roi_x", 0.0)),
             "contribution_margin_roi_x": round((contrib_margin - total_freight) / total_freight, 1) if total_freight > 0 else 0.0,
             "total_financial_roi_x": round((unrecov_stop - total_freight) / total_freight, 1) if total_freight > 0 else 0.0,
@@ -639,8 +892,14 @@ class TonoplastClient:
         sim_exposure = float(simulated["financial_roi_mart"]["total_stoppage_exposure_inr"])
         delta_exposure = sim_exposure - base_exposure
 
-        base_min_hrs = float(baseline["bom_risk_mart"]["hours_to_starvation_harmonized"].min())
-        sim_min_hrs = float(simulated["bom_risk_mart"]["hours_to_starvation_harmonized"].min())
+        def _min_hours(df: pd.DataFrame) -> float:
+            if len(df) == 0 or "hours_to_starvation_harmonized" not in df.columns:
+                return float(domain_config.PLANNING_HORIZON_HOURS)
+            vals = pd.to_numeric(df["hours_to_starvation_harmonized"], errors="coerce").dropna()
+            return float(vals.min()) if len(vals) > 0 else float(domain_config.PLANNING_HORIZON_HOURS)
+
+        base_min_hrs = _min_hours(baseline["bom_risk_mart"])
+        sim_min_hrs = _min_hours(simulated["bom_risk_mart"])
         delta_hrs = round(sim_min_hrs - base_min_hrs, 1)
 
         step1_net, _ = self._scenario_totals(transit_delay_days, 0.0, 1.0)
@@ -858,6 +1117,7 @@ class TonoplastClient:
                 )
                 self._table_snapshots["ASN_PLANNER_OVERRIDES"] = id(updated)
                 self._baseline_cache = None
+                self.state_version += 1
             except Exception as exc:
                 raise DatabaseWriteError(f"Planner override for {asn_line_id} failed: {exc}") from exc
 
@@ -913,6 +1173,7 @@ class TonoplastClient:
                 )
                 self._table_snapshots["ASN_PLANNER_OVERRIDES"] = id(remaining_ov)
                 self._baseline_cache = None
+                self.state_version += 1
             except Exception as exc:
                 raise DatabaseWriteError(f"Revert of override {asn_line_id} failed: {exc}") from exc
 
@@ -924,18 +1185,7 @@ class TonoplastClient:
         t0 = time.perf_counter()
         with _DUCKDB_LOCK:
             self._ensure_ready()
-            empty_ov = pd.DataFrame(
-                columns=[
-                    "asn_line_id",
-                    "resolved_part_num",
-                    "normalized_qty",
-                    "normalized_uom",
-                    "normalized_eta_date",
-                    "resolution_action",
-                    "resolved_by",
-                    "resolved_at",
-                ]
-            )
+            empty_ov = self._empty_table_df("ASN_PLANNER_OVERRIDES")
             self.tables["ASN_PLANNER_OVERRIDES"] = empty_ov
             empty_ov.to_csv(self.data_dir / "asn_planner_overrides.csv", index=False)
 
@@ -954,7 +1204,106 @@ class TonoplastClient:
                 self.conn.execute(f"DELETE FROM {self.sql_schema}.ASN_PLANNER_OVERRIDES")
                 self._table_snapshots["ASN_PLANNER_OVERRIDES"] = id(empty_ov)
                 self._baseline_cache = None
+                self.state_version += 1
             except Exception as exc:
                 raise DatabaseWriteError(f"Planner overrides reset failed: {exc}") from exc
 
         return round((time.perf_counter() - t0) * 1000.0, 2)
+
+    @staticmethod
+    def _excel_safe_df(df: pd.DataFrame) -> pd.DataFrame:
+        """Strip tz-aware timestamps cleanly so openpyxl writes every frame without error."""
+        safe = df.copy()
+        for col in safe.columns:
+            dtype = safe[col].dtype
+            if pd.api.types.is_datetime64_any_dtype(dtype):
+                safe[col] = safe[col].astype(str)
+        return safe
+
+    def export_reconciliation_workbook(self) -> bytes:
+        """Build a 5-sheet Excel reconciliation & discrepancy workbook from live DuckDB marts."""
+        from openpyxl.styles import Font
+
+        with _DUCKDB_LOCK:
+            marts = self.compute_analytical_marts()
+            audit_df, chain_valid = self.get_verified_audit_ledger()
+
+            ws_cfg = domain_config.WorkspaceConfig.from_env()
+            roi = marts.get("financial_roi_mart", {}) or {}
+            inv_df = marts.get("inventory_mart", pd.DataFrame()).copy()
+            bom_df = marts.get("bom_risk_mart", pd.DataFrame()).copy()
+            triage_df = marts.get("triage_queue", pd.DataFrame()).copy()
+            asn_df = marts.get("asn_lineage_mart", pd.DataFrame()).copy()
+
+            asn_sheet_df = triage_df if len(triage_df) > 0 else asn_df
+            if len(asn_sheet_df) > 0 and "po_ordered_qty" in asn_sheet_df.columns and "harmonized_shipped_qty" in asn_sheet_df.columns:
+                po_q = pd.to_numeric(asn_sheet_df["po_ordered_qty"], errors="coerce").fillna(0.0)
+                ship_q = pd.to_numeric(asn_sheet_df["harmonized_shipped_qty"], errors="coerce").fillna(0.0)
+                asn_sheet_df["qty_variance"] = (po_q - ship_q).round(2)
+
+            if len(audit_df) == 0:
+                audit_export_df = pd.DataFrame(columns=[*self._TABLE_COLUMNS["AUDIT_LOG_LEDGER"], "chain_verified"])
+            else:
+                audit_export_df = audit_df
+
+            phantom_units = (
+                int(pd.to_numeric(inv_df["phantom_inventory_qty"], errors="coerce").fillna(0.0).sum())
+                if len(inv_df) > 0 and "phantom_inventory_qty" in inv_df.columns
+                else 0
+            )
+            phantom_value = (
+                float(pd.to_numeric(inv_df["phantom_inventory_value_inr"], errors="coerce").fillna(0.0).sum())
+                if len(inv_df) > 0 and "phantom_inventory_value_inr" in inv_df.columns
+                else 0.0
+            )
+            active_threats = (
+                int((pd.to_numeric(triage_df["revenue_at_risk_net_inr"], errors="coerce").fillna(0.0) > 0).sum())
+                if len(triage_df) > 0 and "revenue_at_risk_net_inr" in triage_df.columns
+                else 0
+            )
+
+            summary_rows = [
+                ("Facility / Workspace", ws_cfg.facility_name, "TONOPLAST_FACILITY_NAME"),
+                ("Currency Code", ws_cfg.currency_code, f"Display symbol: {ws_cfg.currency_symbol}"),
+                ("Timezone", ws_cfg.timezone, "Workspace display timezone"),
+                ("DuckDB Schema", self.schema, f"State version {self.state_version}"),
+                ("Generated At (UTC)", datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"), "Point-in-time snapshot"),
+                ("Audit Hash Chain Valid", "VERIFIED" if chain_valid else "MISMATCH", f"{len(audit_df)} audit event(s)"),
+                ("Total ASNs Evaluated", len(asn_df), "Rows in ASN_LINES_RAW"),
+                ("Quarantined ASNs Detected", len(triage_df), "Rows queued in vw_triage_dispatch_queue"),
+                ("Active Threat ASNs", active_threats, "ASNs with positive net stoppage risk"),
+                ("False Alarms Cleared", int(roi.get("false_alarms_cleared_count", 0)), "Cleared by in-DB SKU/UOM UDFs"),
+                ("Total Scheduled Output Value", float(roi.get("total_scheduled_value_inr", 0.0)), ws_cfg.currency_code),
+                ("Legacy Apparent Pipeline Risk", float(roi.get("legacy_pipeline_risk_inr", roi.get("legacy_risk_inr", 0.0))), ws_cfg.currency_code),
+                ("True Net Shortage Risk", float(roi.get("net_risk_inr", 0.0)), ws_cfg.currency_code),
+                ("Avoided False-Alarm Risk (Cleared)", float(roi.get("cleared_by_udf_inr", 0.0)), ws_cfg.currency_code),
+                ("Phantom Stock Units", phantom_units, "SUM(MAX(0, ERP - WMS))"),
+                ("Phantom Stock Capital Distortion", round(phantom_value, 2), ws_cfg.currency_code),
+                ("Plant Idle Overhead at Risk", float(roi.get("total_idle_loss_inr", 0.0)), ws_cfg.currency_code),
+                ("Total Stoppage Exposure", float(roi.get("total_stoppage_exposure_inr", 0.0)), ws_cfg.currency_code),
+                ("Avoided Panic Freight Savings", float(roi.get("avoided_panic_freight_inr", 0.0)), ws_cfg.currency_code),
+                ("Headline Mitigation ROI (x)", float(roi.get("headline_roi_x", 0.0)), "Avoided downtime vs benchmark freight"),
+            ]
+            summary_df = pd.DataFrame(summary_rows, columns=["Metric", "Value", "Notes"])
+
+            sheets = {
+                "Executive_Summary": summary_df,
+                "ASN_Reconciliation": asn_sheet_df,
+                "True_ATP_&_Phantom_Stock": inv_df,
+                "BOM_Starvation_Risks": bom_df,
+                "SHA256_Audit_Ledger": audit_export_df,
+            }
+
+            buf = BytesIO()
+            with pd.ExcelWriter(buf, engine="openpyxl") as writer:
+                for sheet_name, df in sheets.items():
+                    self._excel_safe_df(df).to_excel(writer, sheet_name=sheet_name, index=False)
+                bold_font = Font(bold=True)
+                for ws in writer.sheets.values():
+                    for cell in ws[1]:
+                        cell.font = bold_font
+                    for col_cells in ws.columns:
+                        col_letter = col_cells[0].column_letter
+                        max_len = max((len(str(c.value or "")) for c in col_cells), default=12)
+                        ws.column_dimensions[col_letter].width = min(max(max_len + 3, 14), 48)
+            return buf.getvalue()

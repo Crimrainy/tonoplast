@@ -26,8 +26,13 @@ COPY docs/ ./docs/
 COPY scripts/ ./scripts/
 COPY .env.example ./.env
 
-# Seed deterministic demo dataset (optional sample data for immediate evaluation)
-RUN python -m tonoplast.data_generator.generate_all --output-dir data/raw --extra-asns 480
+# Create non-root runtime user and ensure writable /app/data/raw without baking synthetic demo data;
+# entrypoint.py seeds demo rows on boot only when TONOPLAST_DEMO_MODE=true and data/raw is empty.
+RUN useradd --create-home --shell /bin/bash tonoplast \
+    && mkdir -p /app/data/raw \
+    && chown -R tonoplast:tonoplast /app
+
+USER tonoplast
 
 EXPOSE 8501 8000
 
