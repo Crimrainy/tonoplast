@@ -84,7 +84,7 @@ Configure `TONOPLAST_CURRENCY_CODE` (`INR`, `USD`, `EUR`, `GBP`), optional `TONO
 - Set `TONOPLAST_API_KEY` to require `Authorization: Bearer <key>` or `X-API-Key: <key>` on all `/api/v1/*` routes (`/health` remains open for container probes).
 - Set `TONOPLAST_MAX_UPLOAD_MB` (default `25`) to cap CSV/Excel upload size and `TONOPLAST_CORS_ORIGINS` (comma-separated origins) to allow cross-origin browser API calls.
 
-Supported tables (`TABLE_SCHEMAS` in [`src/tonoplast/ingestion/loader.py`](../src/tonoplast/ingestion/loader.py)):
+Supported tables (`TABLE_SCHEMAS` in [`src/tonoplast/ingestion/loader.py`](https://github.com/Khprateek/tonoplast/blob/main/src/tonoplast/ingestion/loader.py)):
 - `ASN_LINES_RAW`
 - `PURCHASE_ORDER_LINES`
 - `WAREHOUSE_INVENTORY_LEDGER`

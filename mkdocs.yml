@@ -1,0 +1,63 @@
+site_name: Tonoplast Docs
+site_description: >-
+  Open-core operational reconciliation engine turning messy supplier, inventory,
+  and dispatch spreadsheets into verified stock truth, prevented shortages, and
+  recovered cash without an ERP overhaul.
+site_url: https://khprateek.github.io/tonoplast/
+repo_url: https://github.com/Khprateek/tonoplast
+repo_name: Khprateek/tonoplast
+docs_dir: docs
+copyright: MIT License • Tonoplast Open Core
+
+theme:
+  name: material
+  logo: assets/logo_white.png
+  favicon: assets/logo.png
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+  palette:
+    - scheme: default
+      primary: green
+      accent: teal
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - scheme: slate
+      primary: green
+      accent: teal
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+extra_css:
+  - stylesheets/tonoplast.css
+
+markdown_extensions:
+  - admonition
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+
+plugins:
+  - search
+
+nav:
+  - Overview: index.md
+  - Quickstart & Operations: run-guide.md
+  - Problem Guides:
+      - Fix Supplier SKU & UOM Drift: guides/sku-uom-harmonization.md
+      - Catch Phantom Stock (True ATP): guides/true-atp-phantom-stock.md
+      - Multi-Level BOM Starvation SQL: guides/bom-starvation-sql.md
+      - SAP, Tally & Zoho CSV Reconciliation: guides/spreadsheet-erp-reconciliation.md
+  - FAQ & Comparison: faq-and-comparison.md

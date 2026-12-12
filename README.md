@@ -4,8 +4,9 @@
   <br>
   <img src="assets/logo.png" alt="Tonoplast Logo" width="110" />
   <br><br>
-  <p><b>Open-Source Supply Chain Reconciliation, SKU/UOM Harmonization &amp; BOM Shortage-Risk Engine</b></p>
+  <p><b>Open-Core Operational Reconciliation, SKU/UOM Harmonization &amp; BOM Shortage-Risk Engine</b></p>
   <p>
+    <a href="https://khprateek.github.io/tonoplast/"><b>Documentation</b></a> &nbsp;|&nbsp;
     <a href="docs/run-guide.md"><b>Quickstart &amp; Run Guide</b></a> &nbsp;|&nbsp;
     <a href="ROADMAP.md"><b>Roadmap</b></a> &nbsp;|&nbsp;
     <a href="CONTRIBUTING.md"><b>Contributing</b></a> &nbsp;|&nbsp;
@@ -17,9 +18,11 @@
 
 ## Why Tonoplast
 
+**Tonoplast** is an open-core reconciliation engine that turns messy supplier, inventory, and dispatch spreadsheets into verified stock truth, prevented shortages, and recovered cash—without an ERP overhaul.
+
 Mid-size and enterprise manufacturers rely on sub-tier suppliers whose advance shipping notices (ASNs) frequently arrive via spreadsheets or portals with mismatched units (`BOX_100`, `BAG_250`, `MT`), supplier SKU aliases, and mixed date formats. Rigid ERP gate rules quarantine those dispatches instead of linking them to open purchase orders—causing false production-halt alarms while hiding genuine component shortages and damaged/quarantined warehouse stock.
 
-**Tonoplast** harmonizes inbound supplier dispatches in-database using embedded **DuckDB** columnar SQL and Python UDFs, reconciles physical warehouse counts into **True Available-to-Promise (ATP)** stock, runs multi-level **Bill-of-Materials (BOM)** explosions, and pinpoints exact production lines and revenue at risk.
+**Tonoplast** harmonizes inbound supplier dispatches in-database using embedded **DuckDB** columnar SQL and Python UDFs, reconciles physical warehouse counts into **True Available-to-Promise (ATP)** stock, runs multi-level **Bill-of-Materials (BOM)** explosions, exports a 5-sheet `.xlsx` Reconciliation Pack, and pinpoints exact production lines and revenue at risk.
 
 ---
 
@@ -29,7 +32,12 @@ Mid-size and enterprise manufacturers rely on sub-tier suppliers whose advance s
 
 ```bash
 docker compose up -d
+
+# Or pull a released image from GitHub Container Registry:
+# docker pull ghcr.io/khprateek/tonoplast:latest
 ```
+
+Set `TONOPLAST_DEMO_MODE=false` to boot with clean empty tables and downloadable CSV/Excel starter templates instead of sample demo data.
 
 - **Shortage-Risk Cockpit UI**: `http://localhost:8501`
 - **REST API & Swagger Docs**: `http://localhost:8000/docs`
@@ -41,10 +49,11 @@ python -m venv .venv
 source .venv/Scripts/activate   # PowerShell: .\.venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
 
-# Launch Cockpit UI
-python -m streamlit run src/tonoplast/app/app.py
+# Launch Cockpit UI + REST API together (shared DuckDB instance)
+python scripts/entrypoint.py
 
-# Or launch REST API + OpenAPI docs
+# Or launch separately (set TONOPLAST_DB_PATH=:memory: if running both terminals concurrently)
+python -m streamlit run src/tonoplast/app/app.py
 python -m uvicorn tonoplast.api.server:app --reload
 ```
 
@@ -108,6 +117,17 @@ python -m pytest -v
 ```
 
 Covers UOM/SKU/date harmonization, DuckDB analytical SQL views, recursive multi-level BOM explosions, SHA-256 audit chain integrity, CSV/Excel ingestion, FastAPI REST endpoints, plugin hooks, scale benchmarks, and Streamlit cockpit rendering.
+
+---
+
+## Documentation & Problem Guides
+
+- [Full Docs Site](https://khprateek.github.io/tonoplast/) &nbsp;|&nbsp; [AI Index (`llms.txt`)](docs/llms.txt)
+- [Fix Supplier SKU & UOM Drift](docs/guides/sku-uom-harmonization.md)
+- [Catch Phantom Inventory with True ATP](docs/guides/true-atp-phantom-stock.md)
+- [Multi-Level BOM Starvation in SQL](docs/guides/bom-starvation-sql.md)
+- [Reconcile SAP, Tally & Zoho Spreadsheets](docs/guides/spreadsheet-erp-reconciliation.md)
+- [FAQ & Comparison](docs/faq-and-comparison.md)
 
 ---
 
