@@ -1,0 +1,28 @@
+name: Feature Request
+description: Propose an improvement to the Tonoplast reconciliation engine, CLI, API, or Cockpit UI.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What operational or engineering workflow problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: How should this work in Tonoplast Community (CLI, REST API, DuckDB view, or Cockpit UI)?
+    validations:
+      required: true
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Scope Tier
+      options:
+        - Community Core Engine (MIT)
+        - Vertical Rule Pack / Adapter
+        - Documentation / Benchmarking
+      default: 0

@@ -1,0 +1,49 @@
+name: ERP / Marketplace CSV Adapter
+description: Request or propose a new column-alias mapper or UOM/date rule (SAP, Tally, Zoho, Quick-Commerce).
+title: "[Adapter]: "
+labels: ["enhancement", "good first issue"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Want to support a new ERP export (SAP MB52/ME2N, TallyPrime, Zoho Inventory, Odoo) or marketplace payout/GRN CSV (Blinkit, Zepto, Instamart)?
+        Please share **anonymized column headers and 1–2 synthetic sample rows** only.
+  - type: input
+    id: source_system
+    attributes:
+      label: Source ERP / Platform Export
+      placeholder: "e.g., SAP ME2N Open POs, TallyPrime Stock Summary, Zepto GRN Report"
+    validations:
+      required: true
+  - type: dropdown
+    id: target_table
+    attributes:
+      label: Target Tonoplast Table
+      options:
+        - ASN_LINES_RAW
+        - PURCHASE_ORDER_LINES
+        - WAREHOUSE_INVENTORY_LEDGER
+        - ITEM_MASTER
+        - BILL_OF_MATERIALS
+        - PRODUCTION_SCHEDULES
+        - SUPPLIER_MASTER
+        - SUPPLIER_CATALOG_CROSS_REF
+        - New Vertical Table / Pack
+    validations:
+      required: true
+  - type: textarea
+    id: headers
+    attributes:
+      label: Raw Export Column Headers & Synthetic Example
+      description: Paste header names and synthetic/dummy formatting patterns (UOMs, date formats, number styles).
+      placeholder: |
+        Columns: Vendor Code, Material No, Open Qty, Order Unit, Deliv. Date
+        Example: V-1042, MAT_9981, 2,500, CS100, 14.10.2026
+    validations:
+      required: true
+  - type: checkboxes
+    id: contributor_interest
+    attributes:
+      label: Contribution Status
+      options:
+        - label: I would like to submit a PR for this adapter in src/tonoplast/ingestion/loader.py
