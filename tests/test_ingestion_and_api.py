@@ -409,3 +409,116 @@ def test_api_security_upload_cap_and_plugin_discovery(tmp_path, monkeypatch) -> 
             == 403
         )
         assert client.post("/api/v1/workspace/clear", headers=headers).status_code == 403
+
+
+def test_sap_mb52_and_me2n_round_trip(tmp_path) -> None:
+    """Verifies anonymized SAP MB52 and ME2N exports ingest and round-trip through loader, API, and DuckDB."""
+    mb52_csv = (
+        b"Material,Plant,Storage Location,Unrestricted,In Quality Insp.\n"
+        b'MAT-SAP-1001,PLT-01,SLOC-A1,"1,250",40\n'
+        b"MAT-SAP-1002,PLT-02,SLOC-B2,300,0\n"
+    )
+
+    raw_mb52 = load_tabular_file(mb52_csv, filename="sap_mb52.csv")
+    rep_mb52 = validate_and_prepare_table(raw_mb52, "WAREHOUSE_INVENTORY_LEDGER")
+    assert rep_mb52.is_valid is True
+    assert rep_mb52.rows_loaded == 2
+    assert rep_mb52.mapped_columns == {
+        "Material": "internal_part_num",
+        "Plant": "facility_code",
+        "Storage Location": "storage_bin_id",
+        "Unrestricted": "wms_physical_counted_qty",
+        "In Quality Insp.": "quality_hold_qty",
+    }
+    assert rep_mb52.dataframe.iloc[0]["internal_part_num"] == "MAT-SAP-1001"
+    assert rep_mb52.dataframe.iloc[0]["facility_code"] == "PLT-01"
+    assert rep_mb52.dataframe.iloc[0]["storage_bin_id"] == "SLOC-A1"
+    assert float(rep_mb52.dataframe.iloc[0]["wms_physical_counted_qty"]) == 1250.0
+    assert float(rep_mb52.dataframe.iloc[0]["quality_hold_qty"]) == 40.0
+    assert float(rep_mb52.dataframe.iloc[0]["erp_system_on_hand_qty"]) == 1250.0
+
+    me2n_buf = BytesIO()
+    pd.DataFrame(
+        [
+            {
+                "Material": "MAT-SAP-1001",
+                "Plant": "PLT-01",
+                "Storage Location": "SLOC-A1",
+                "Purchasing Document": "4500000101",
+                "Open Quantity": 500,
+                "Order Unit": "EA",
+                "Delivery Date": "2026-11-15",
+            },
+            {
+                "Material": "MAT-SAP-1002",
+                "Plant": "PLT-02",
+                "Storage Location": "SLOC-B2",
+                "Purchasing Document": "4500000102",
+                "Open Quantity": 250,
+                "Order Unit": "KG",
+                "Delivery Date": "2026-11-20",
+            },
+        ]
+    ).to_excel(me2n_buf, index=False, engine="openpyxl")
+    me2n_bytes = me2n_buf.getvalue()
+
+    raw_me2n = load_tabular_file(me2n_bytes, filename="sap_me2n.xlsx")
+    rep_me2n = validate_and_prepare_table(raw_me2n, "PURCHASE_ORDER_LINES")
+    assert rep_me2n.is_valid is True
+    assert rep_me2n.rows_loaded == 2
+    assert rep_me2n.mapped_columns == {
+        "Material": "internal_part_num",
+        "Purchasing Document": "po_number",
+        "Open Quantity": "ordered_qty",
+        "Order Unit": "ordered_uom",
+        "Delivery Date": "promised_delivery_date",
+    }
+    assert str(rep_me2n.dataframe.iloc[0]["po_number"]) == "4500000101"
+    assert rep_me2n.dataframe.iloc[0]["internal_part_num"] == "MAT-SAP-1001"
+    assert float(rep_me2n.dataframe.iloc[0]["ordered_qty"]) == 500.0
+    assert rep_me2n.dataframe.iloc[0]["ordered_uom"] == "EA"
+    assert rep_me2n.dataframe.iloc[0]["promised_delivery_date"] == "2026-11-15"
+
+    api = create_app(data_dir=str(tmp_path), db_path=":memory:", demo_mode=False, shared=False)
+    with TestClient(api) as client:
+        r_mb52 = client.post(
+            "/api/v1/ingest/WAREHOUSE_INVENTORY_LEDGER",
+            files={"file": ("sap_mb52.csv", mb52_csv, "text/csv")},
+        )
+        assert r_mb52.status_code == 200
+        assert r_mb52.json()["rows_loaded"] == 2
+
+        r_me2n = client.post(
+            "/api/v1/ingest/PURCHASE_ORDER_LINES",
+            files={
+                "file": (
+                    "sap_me2n.xlsx",
+                    me2n_bytes,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            },
+        )
+        assert r_me2n.status_code == 200
+        assert r_me2n.json()["rows_loaded"] == 2
+
+        assert len(api.state.client.tables["WAREHOUSE_INVENTORY_LEDGER"]) == 2
+        assert len(api.state.client.tables["PURCHASE_ORDER_LINES"]) == 2
+        assert client.get("/api/v1/summary").status_code == 200
+
+        inv_rows = api.state.client.conn.execute(
+            "SELECT internal_part_num, facility_code, storage_bin_id, wms_physical_counted_qty, quality_hold_qty "
+            "FROM tonoplast.WAREHOUSE_INVENTORY_LEDGER ORDER BY internal_part_num"
+        ).fetchall()
+        assert inv_rows == [
+            ("MAT-SAP-1001", "PLT-01", "SLOC-A1", 1250.0, 40.0),
+            ("MAT-SAP-1002", "PLT-02", "SLOC-B2", 300.0, 0.0),
+        ]
+
+        po_rows = api.state.client.conn.execute(
+            "SELECT po_number, internal_part_num, ordered_qty, ordered_uom, CAST(promised_delivery_date AS VARCHAR) "
+            "FROM tonoplast.PURCHASE_ORDER_LINES ORDER BY po_number"
+        ).fetchall()
+        assert po_rows == [
+            ("4500000101", "MAT-SAP-1001", 500.0, "EA", "2026-11-15"),
+            ("4500000102", "MAT-SAP-1002", 250.0, "KG", "2026-11-20"),
+        ]
