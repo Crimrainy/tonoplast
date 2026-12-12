@@ -6,36 +6,25 @@ Our guiding architectural principle is **deterministic-edge reconciliation** (*n
 
 ---
 
-## Released — `v0.1.0` (Current Baseline)
+## Released — `v0.2.0` (Current Release)
 
-- **Embedded DuckDB Analytical Engine**: Columnar SQL DDL & analytical views (`vw_inventory_true_atp`, `vw_asn_harmonized_lineage`, `vw_bom_line_starvation_risk`, `vw_financial_roi_summary`, `vw_triage_dispatch_queue`).
-- **SKU, UOM & Date Harmonization**: Pack/weight UOM conversions (`BOX_100`, `BAG_250`, `MT` ↔ `KG` ↔ `EA`), Jaro-Winkler + n-gram SKU matching with revision/transposition guards, and multi-format date disambiguation.
-- **CSV & Excel Auto-Mapping Ingestion**: Header alias mapping and schema validation across 8 operational tables via UI and REST API.
-- **True ATP & Multi-Level Recursive BOM Risk**: Separates phantom warehouse stock and quality holds from pickable ATP, and traces deficits across arbitrary BOM depths (`WITH RECURSIVE`).
-- **Cockpit UI, REST API & Audit Chain**: 6-tab Streamlit Cockpit (`:8501`), FastAPI + Swagger `/docs` (`:8000`), and SHA-256 tamper-evident planner override ledger.
-- **Open Core Plugin Hooks**: `ConnectorPlugin`, `AuthProvider`, `NotificationSink`, `TenantContext`, and `PluginRegistry` (`tonoplast.plugins` entry points).
-- **Packaging & CI**: Installable `tonoplast` Python package (`src/tonoplast/`), single-container Docker Compose deployment, GitHub Actions CI, and 25 automated tests.
+Built on the [`v0.1.0`](https://github.com/Khprateek/tonoplast/releases/tag/v0.1.0) DuckDB baseline, `v0.2.0` delivers production-pilot foundations:
+
+- **Unified Shared Engine & Clean Pilot Startup (`TONOPLAST_DEMO_MODE`)**: Shared UI/API DuckDB state synchronization (`get_shared_client`, `state_version`), `TONOPLAST_DEMO_MODE=false` empty-workspace boot without synthetic demo overwrites, empty-data crash guards, and downloadable blank/sample `.csv` & 8-sheet `.xlsx` starter templates (`GET /api/v1/templates`).
+- **Multi-Currency, Locale & Live Metrics**: Configurable `WorkspaceConfig` (`TONOPLAST_CURRENCY_CODE`, `TONOPLAST_CURRENCY_SYMBOL`, `TONOPLAST_TIMEZONE`, `TONOPLAST_NUMBER_FORMAT` across INR `L/Cr` and compact `K/M/B`) with live DuckDB metrics replacing static UI demo labels.
+- **1-Click 5-Sheet Reconciliation Pack Export**: `GET /api/v1/export/reconciliation` and Cockpit export buttons generating formatted Excel workbooks (`Executive_Summary`, `ASN_Reconciliation` with `qty_variance`, `True_ATP_&_Phantom_Stock`, `BOM_Starvation_Risks`, `SHA256_Audit_Ledger`).
+- **API Guardrails, Plugin Discovery & Hardened Container**: Optional `TONOPLAST_API_KEY` auth, chunked upload limits (`TONOPLAST_MAX_UPLOAD_MB`), `AuthProvider` route enforcement, configurable CORS, automatic `tonoplast.plugins` entry-point loading, and non-root `USER tonoplast` Docker execution.
+- **Documentation & Community Foundations**: MkDocs Material site (`docs/`, `llms.txt`, `sitemap.xml`), GitHub Issue/PR forms, problem-first guides, and CI/GHCR container publishing (`ghcr.io/khprateek/tonoplast`).
 
 ---
 
-## Phase 1 — Core Engine Foundations (`v0.2.0`)
+## Phase 1 (Next Core Milestones) — `v0.2.x`
 
-Before expanding into vertical financial packs, harden the shared Community core for zero-friction production pilots and multi-pack extensibility:
+Remaining core foundations before expanding into vertical financial packs:
 
-- **Clean Empty-Workspace Startup vs. Demo Mode**
-  - Add an explicit `TONOPLAST_DEMO_MODE` toggle so real deployments boot with clean empty tables and downloadable blank `.csv`/`.xlsx` templates instead of auto-generating synthetic demo rows.
-  - Harden all UI tabs and API endpoints against empty datasets.
-- **Multi-Currency, Locale & Dynamic Telemetry**
-  - Wire `WorkspaceConfig` (`currency_code`, `currency_symbol`, `number_format` for `K/M/B` vs. `L/Cr`, and `timezone`) end-to-end across SQL views, Plotly charts, KPI cards, and API responses.
-  - Replace static demo labels with live metrics computed from active tables.
-- **Git-Versioned YAML Rule Packs & Reason-Code Taxonomies**
-  - Externalize thresholds, tariff rules, column-alias profiles, and mismatch reason codes into Git-versioned YAML rule packs backed by automated regression tests.
-- **Optional Bounded Document Extraction (`pip install tonoplast[pdf]`)**
-  - Add a pluggable local-first PDF/table parser (**PyMuPDF** + optional **MIT IBM Docling**) outputting strict **Pydantic v2** schemas with source/page citations and zero LLM arithmetic.
-- **API Security, Concurrency & Privacy Hygiene**
-  - Add optional API key / Bearer token auth, configurable CORS, upload size limits, and request rate limiting to `FastAPI`.
-  - Automatically load `tonoplast.plugins` entry points on startup and pass `TenantContext` through API/engine calls.
-  - Add an optional ingestion PII-scrubbing/hashing hook (masking personal phone/address columns before storage) and run Docker as a non-root user.
+- **Git-Versioned YAML Rule Packs & Reason-Code Taxonomies**: Externalize thresholds, tariff rules, column-alias profiles, and mismatch reason codes into Git-versioned YAML rule packs backed by automated regression tests.
+- **Optional Bounded Document Extraction (`pip install tonoplast[pdf]`)**: Add a pluggable local-first PDF/table parser (**PyMuPDF** + optional **MIT IBM Docling**) outputting strict **Pydantic v2** schemas with source/page citations and zero LLM arithmetic.
+- **Ingestion PII-Scrubbing & Rate Limiting**: Add optional ingestion PII-masking/hashing hooks and configurable API rate limiting for multi-user deployments.
 
 ---
 
