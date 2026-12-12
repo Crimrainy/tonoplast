@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tonoplast"
+version = "0.1.0"
+description = "Open-source supply chain reconciliation, SKU/UOM harmonization, and BOM shortage-risk engine."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.11"
+authors = [
+    { name = "Prateek Kharwar" },
+]
+keywords = [
+    "supply-chain",
+    "mrp",
+    "bom",
+    "sku-matching",
+    "duckdb",
+    "manufacturing",
+]
+dependencies = [
+    "duckdb>=1.2.0",
+    "openpyxl>=3.1.2",
+    "pandas>=2.1.0",
+    "numpy>=1.26.0",
+    "streamlit>=1.32.0",
+    "plotly>=5.19.0",
+    "pydantic>=2.6.0",
+    "fastapi>=0.115.0",
+    "uvicorn>=0.30.0",
+    "python-multipart>=0.0.9",
+    "python-dotenv>=1.0.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "httpx>=0.27.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["tonoplast*"]
+
+[tool.setuptools.package-data]
+"tonoplast" = ["engine/*.sql"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
