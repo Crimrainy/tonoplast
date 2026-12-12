@@ -26,6 +26,20 @@ Mid-size and enterprise manufacturers rely on sub-tier suppliers whose advance s
 
 ---
 
+## Live Preview: Operational Cockpit & Audit Export
+
+### 1. Inbound Triage Cockpit (`http://localhost:8501`)
+Real-time **Tonoplast Guard** mode neutralizing supplier SKU/UOM quarantine false alarms while ranking true net BOM starvation exposure and phantom inventory across active production lines:
+
+![Tonoplast Operational Cockpit Tab 1 Inbound Triage](assets/screenshots/cockpit-triage.png)
+
+### 2. Exported 5-Sheet Excel Reconciliation Pack (`tonoplast_reconciliation_pack.xlsx`)
+One-click workbook export (`GET /api/v1/export/reconciliation`) containing `Executive_Summary`, `ASN_Reconciliation`, `True_ATP_&_Phantom_Stock`, `BOM_Starvation_Risks`, and `SHA256_Audit_Ledger`:
+
+![Tonoplast Exported 5-Sheet Excel Reconciliation Pack](assets/screenshots/reconciliation-workbook.png)
+
+---
+
 ## Quickstart (Docker or Local Python)
 
 ### Option A: Local Docker Deployment (Cockpit UI + REST API)

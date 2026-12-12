@@ -15,6 +15,20 @@ Powered by embedded **DuckDB** columnar SQL, deterministic Python harmonization 
 
 ---
 
+## Live Preview
+
+### Inbound Triage Cockpit (`:8501`)
+**Tonoplast Guard** neutralizes supplier SKU/UOM false alarms inside DuckDB RAM while highlighting genuine BOM shortages and phantom inventory distortion:
+
+![Tonoplast Operational Cockpit Tab 1 Inbound Triage](assets/screenshots/cockpit-triage.png)
+
+### Exported 5-Sheet Reconciliation Workbook (`tonoplast_reconciliation_pack.xlsx`)
+Download the structured 5-sheet audit pack (`Executive_Summary`, `ASN_Reconciliation`, `True_ATP_&_Phantom_Stock`, `BOM_Starvation_Risks`, `SHA256_Audit_Ledger`) directly from the UI or `GET /api/v1/export/reconciliation`:
+
+![Tonoplast Exported 5-Sheet Excel Reconciliation Pack](assets/screenshots/reconciliation-workbook.png)
+
+---
+
 ## 2-Minute Quickstart
 
 ```bash
