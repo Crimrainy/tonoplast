@@ -6,6 +6,12 @@
   <br><br>
   <p><b>Open-Core Operational Reconciliation, SKU/UOM Harmonization &amp; BOM Shortage-Risk Engine</b></p>
   <p>
+    <a href="https://github.com/Khprateek/tonoplast/actions/workflows/ci.yml"><img src="https://github.com/Khprateek/tonoplast/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2F6B4F.svg" alt="MIT License" /></a>
+    <a href="https://github.com/Khprateek/tonoplast/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22"><img src="https://img.shields.io/github/issues/Khprateek/tonoplast/good%20first%20issue?label=good%20first%20issues&color=2F6B4F" alt="Good First Issues" /></a>
+    <a href="https://github.com/Khprateek/tonoplast/stargazers"><img src="https://img.shields.io/github/stars/Khprateek/tonoplast?style=social" alt="GitHub Stars" /></a>
+  </p>
+  <p>
     <a href="https://khprateek.github.io/tonoplast/"><b>Documentation</b></a> &nbsp;|&nbsp;
     <a href="docs/run-guide.md"><b>Quickstart &amp; Run Guide</b></a> &nbsp;|&nbsp;
     <a href="ROADMAP.md"><b>Roadmap</b></a> &nbsp;|&nbsp;
@@ -143,6 +149,12 @@ Covers UOM/SKU/date harmonization, DuckDB analytical SQL views, recursive multi-
 - [Multi-Level BOM Starvation in SQL](docs/guides/bom-starvation-sql.md)
 - [Reconcile SAP, Tally & Zoho Spreadsheets](docs/guides/spreadsheet-erp-reconciliation.md)
 - [FAQ & Comparison](docs/faq-and-comparison.md)
+
+---
+
+## Support the Project
+
+If Tonoplast saves your team reconciliation hours, consider giving this repository a **Star** on GitHub — it helps other operations engineers and contributors discover the project.
 
 ---
 

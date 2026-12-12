@@ -62,3 +62,9 @@ See the [Run & Operations Guide](run-guide.md) for local Python execution, blank
 ## AI & Machine-Readable Index
 
 AI assistants and coding agents can read the compact specification at [`llms.txt`](llms.txt).
+
+---
+
+## Support the Project
+
+If Tonoplast saves your team reconciliation hours, consider [starring the repository on GitHub](https://github.com/Khprateek/tonoplast) — it helps other operations engineers and contributors discover the project.
