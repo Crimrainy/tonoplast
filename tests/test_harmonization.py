@@ -13,6 +13,7 @@ from tonoplast.engine import (
     domain_config,
 )
 from tonoplast.engine.harmonizer import (
+    UOM_SYNONYM_MAP,
     build_ngram_inverted_index,
     extract_adaptive_ngrams,
     jaro_winkler_similarity,
@@ -185,6 +186,77 @@ def test_multiformat_date_parsing() -> None:
     assert parse_asn_date("garbage") is None
     assert parse_asn_date("") is None
     assert parse_asn_date("invalid-date-string") is None
+
+
+def test_uom_normalization_subtier_pack_aliases() -> None:
+    # Pack notations from sub-tier supplier spreadsheets (underscore, hyphen, slash, space).
+    assert normalize_uom_quantity(2.0, "CASE_24", "EA") == 48.0
+    assert normalize_uom_quantity(3.0, "PKT_12", "EA") == 36.0
+    assert normalize_uom_quantity(1.0, "CTN_50", "EA") == 50.0
+    assert normalize_uom_quantity(2.0, "CASE-24", "EA") == 48.0
+    assert normalize_uom_quantity(2.0, "CASE/24", "EA") == 48.0
+    assert normalize_uom_quantity(2.0, "CASE 24", "EA") == 48.0
+    assert normalize_uom_quantity(3.0, "PKT-12", "EA") == 36.0
+    assert normalize_uom_quantity(1.0, "CTN/50", "EA") == 50.0
+    assert normalize_uom_quantity(1.0, "CTN 50", "EA") == 50.0
+    # Plural / spelled-out pack tokens and EA synonym targets.
+    assert normalize_uom_quantity(2.0, "CASES_24", "EA") == 48.0
+    assert normalize_uom_quantity(2.0, "CARTON_50", "EA") == 100.0
+    assert normalize_uom_quantity(2.0, "PACKET_12", "EA") == 24.0
+    assert normalize_uom_quantity(2.0, "CASE_24", "PCS") == 48.0
+    assert normalize_uom_quantity(2.0, "case_24", "ea") == 48.0
+    # Bare pack tokens scale by pack_size_ea, mirroring the BOX fallback.
+    assert normalize_uom_quantity(2.0, "CASE", "EA", pack_size_ea=24.0) == 48.0
+    assert normalize_uom_quantity(2.0, "PKT", "EA", pack_size_ea=12.0) == 24.0
+    assert normalize_uom_quantity(2.0, "CTN", "EA", pack_size_ea=50.0) == 100.0
+    assert normalize_uom_quantity(2.0, "CARTON", "EA", pack_size_ea=50.0) == 100.0
+    assert normalize_uom_quantity(1.0, "CASE", "EA", pack_size_ea=1.0) == 100.0
+    # Pack to weight: qty * pack count * unit weight.
+    assert normalize_uom_quantity(2.0, "CASE_24", "KG", unit_weight_kg=0.5) == 24.0
+    assert normalize_uom_quantity(2.0, "CASE", "KG", pack_size_ea=24.0, unit_weight_kg=0.5) == 24.0
+    assert normalize_uom_quantity(1.0, "CTN_50", "KG", unit_weight_kg=0.5) == 25.0
+    # Synonym map canonicalizes the new pack tokens.
+    assert UOM_SYNONYM_MAP["CASE"] == "CASE"
+    assert UOM_SYNONYM_MAP["CASES"] == "CASE"
+    assert UOM_SYNONYM_MAP["CTN"] == "CTN"
+    assert UOM_SYNONYM_MAP["CARTON"] == "CTN"
+    assert UOM_SYNONYM_MAP["PKT"] == "PKT"
+    assert UOM_SYNONYM_MAP["PACKET"] == "PKT"
+
+
+def test_multiformat_regional_date_parsing_dot_hyphen() -> None:
+    # EU dot and hyphen formats (day first).
+    assert parse_asn_date("12.10.2026", "DD.MM.YYYY") == date(2026, 10, 12)
+    assert parse_asn_date("12-10-2026", "DD-MM-YYYY") == date(2026, 10, 12)
+    assert parse_asn_date("12.10.26", "DD.MM.YY") == date(2026, 10, 12)
+    assert parse_asn_date("12-10-26", "DD-MM-YY") == date(2026, 10, 12)
+    # US dot and hyphen formats (month first), including two-digit years.
+    assert parse_asn_date("10.12.2026", "MM.DD.YYYY") == date(2026, 10, 12)
+    assert parse_asn_date("10-12-2026", "MM-DD-YYYY") == date(2026, 10, 12)
+    assert parse_asn_date("10.12.26", "MM.DD.YYYY") == date(2026, 10, 12)
+    assert parse_asn_date("10.12.26", "MM.DD.YY") == date(2026, 10, 12)
+    assert parse_asn_date("10-12-26", "MM-DD-YYYY") == date(2026, 10, 12)
+    assert parse_asn_date("10-12-26", "MM-DD-YY") == date(2026, 10, 12)
+    assert parse_asn_date("10/12/26", "MM/DD/YY") == date(2026, 10, 12)
+    assert parse_asn_date("12/10/26", "DD/MM/YY") == date(2026, 10, 12)
+    # Supplier format separator may differ from the separator in the sheet.
+    assert parse_asn_date("10.12.2026", "MM-DD-YYYY") == date(2026, 10, 12)
+    assert parse_asn_date("12-10-2026", "DD.MM.YYYY") == date(2026, 10, 12)
+    # Unambiguous components override the preferred order.
+    assert parse_asn_date("13.10.2026", "MM.DD.YYYY") == date(2026, 10, 13)
+    assert parse_asn_date("10.13.2026", "DD.MM.YYYY") == date(2026, 10, 13)
+    assert parse_asn_date("2026.10.12", "YYYY.MM.DD") == date(2026, 10, 12)
+    # Named-month EU/US variants with dot/hyphen/space separators.
+    assert parse_asn_date("12-October-2026") == date(2026, 10, 12)
+    assert parse_asn_date("12.October.2026") == date(2026, 10, 12)
+    assert parse_asn_date("12. Oct 2026") == date(2026, 10, 12)
+    assert parse_asn_date("Oct 12, 2026") == date(2026, 10, 12)
+    assert parse_asn_date("October 12, 2026") == date(2026, 10, 12)
+    assert parse_asn_date("Oct-12-2026") == date(2026, 10, 12)
+    # Invalid regional dates stay rejected.
+    assert parse_asn_date("31.02.2026", "DD.MM.YYYY") is None
+    assert parse_asn_date("02.31.2026", "MM.DD.YYYY") is None
+    assert parse_asn_date("31-02-2026", "DD-MM-YYYY") is None
 
 
 def test_blast_radius_analytical_marts(tmp_path) -> None:
