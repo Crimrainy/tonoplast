@@ -7,10 +7,13 @@ site_url: https://khprateek.github.io/tonoplast/
 repo_url: https://github.com/Khprateek/tonoplast
 repo_name: Khprateek/tonoplast
 docs_dir: docs
+exclude_docs: |
+  overrides/
 copyright: MIT License • Tonoplast Open Core
 
 theme:
   name: material
+  custom_dir: docs/overrides
   logo: assets/logo_white.png
   favicon: assets/logo.png
   features:
@@ -60,4 +63,9 @@ nav:
       - Catch Phantom Stock (True ATP): guides/true-atp-phantom-stock.md
       - Multi-Level BOM Starvation SQL: guides/bom-starvation-sql.md
       - SAP, Tally & Zoho CSV Reconciliation: guides/spreadsheet-erp-reconciliation.md
+  - Reference:
+      - Canonical Schemas & Aliases: reference/schemas.md
+      - REST API Reference: reference/rest-api.md
+      - Python SDK & Plugins: reference/python-and-plugins.md
+      - Benchmarks & Scalability: reference/benchmarks.md
   - FAQ & Comparison: faq-and-comparison.md

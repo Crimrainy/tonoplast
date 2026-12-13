@@ -18,8 +18,30 @@ keywords = [
     "bom",
     "sku-matching",
     "duckdb",
+    "reconciliation",
+    "erp",
+    "inventory",
     "manufacturing",
 ]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Manufacturing",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Office/Business",
+    "Topic :: Scientific/Engineering :: Information Analysis",
+]
+
+[project.urls]
+Homepage = "https://khprateek.github.io/tonoplast/"
+Documentation = "https://khprateek.github.io/tonoplast/"
+Repository = "https://github.com/Khprateek/tonoplast"
+Issues = "https://github.com/Khprateek/tonoplast/issues"
+Changelog = "https://github.com/Khprateek/tonoplast/releases"
 dependencies = [
     "duckdb>=1.2.0",
     "openpyxl>=3.1.2",

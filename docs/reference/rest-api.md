@@ -1,0 +1,108 @@
+# REST API Reference
+
+Tonoplast exposes a FastAPI REST API (`:8000` by default) defined in [`src/tonoplast/api/server.py`](https://github.com/Khprateek/tonoplast/blob/main/src/tonoplast/api/server.py). Interactive Swagger and ReDoc specs run live at `/docs` and `/redoc`.
+
+## Authentication & Guardrails
+
+- **Optional API Key (`TONOPLAST_API_KEY`):** When configured, every `/api/v1/*` route requires either `Authorization: Bearer <key>` or `X-API-Key: <key>` (checked with `hmac.compare_digest`). `/health` stays open for container healthchecks.
+- **Upload Size Limit (`TONOPLAST_MAX_UPLOAD_MB`):** Streaming upload cap (default `25` MB); oversized uploads return HTTP `413`.
+- **RBAC Write Guard:** Mutation routes (`POST /ingest/...`, `/overrides`, `/workspace/*`) enforce `AuthProvider.can_approve_override(tenant)` and return HTTP `403` for read-only roles.
+- **CORS (`TONOPLAST_CORS_ORIGINS`):** Optional comma-separated allowed origins.
+
+---
+
+## System & Workspace Endpoints
+
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `GET` | `/health` | Engine mode, schema, `session_id`, `demo_mode`, `state_version`, `db_path`, `api_key_enabled`, `max_upload_mb`, discovered plugins, and connectors. |
+| `POST` | `/api/v1/workspace/load-demo?extra_asns=480` | Seed synthetic manufacturing demo CSVs into `data_dir` and re-bootstrap DuckDB (`extra_asns` in `0..10000`). |
+| `POST` | `/api/v1/workspace/clear?delete_csvs=true` | Reset workspace tables to empty schemas without synthetic rows. |
+
+---
+
+## Ingestion, Templates & Export Endpoints
+
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/v1/templates?include_examples=false` | Download the 9-sheet `.xlsx` starter workbook (`00_UPLOAD_GUIDE` + 8 canonical tables). |
+| `GET` | `/api/v1/templates/{table_name}?format=csv&include_example=false` | Download a blank or 1-row sample template (`format=csv` or `xlsx`). |
+| `POST` | `/api/v1/ingest/{table_name}` | Multipart `file` upload (`csv`, `xlsx`, `xlsm`). Auto-maps headers, populates defaults, persists CSV, and syncs DuckDB. Returns `422` on parse errors or missing required columns. |
+| `GET` | `/api/v1/export/reconciliation` | Download the 5-sheet `.xlsx` reconciliation & audit workbook (`tonoplast_reconciliation_pack.xlsx`). |
+
+```bash
+# Upload an ASN spreadsheet with API key authentication
+curl -X POST http://localhost:8000/api/v1/ingest/ASN_LINES_RAW \
+  -H "X-API-Key: $TONOPLAST_API_KEY" \
+  -F "file=@supplier_dispatches.xlsx"
+
+# Download the 5-sheet reconciliation workbook
+curl -o tonoplast_reconciliation_pack.xlsx \
+  http://localhost:8000/api/v1/export/reconciliation
+```
+
+---
+
+## Harmonization, Analytics & Simulation Endpoints
+
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `POST` | `/api/v1/harmonize/check` | Preview SKU resolution, UOM normalization, and date parsing without modifying workspace state. |
+| `GET` | `/api/v1/summary` | Workspace exposure metrics (`exposure_summary`), query latency, and engine telemetry. |
+| `GET` | `/api/v1/triage?verdict=&limit=100` | Exception-first ASN triage queue (optional `verdict` filter, `limit` in `1..5000`). |
+| `GET` | `/api/v1/inventory` | `vw_inventory_true_atp` rows (`erp_system_on_hand_qty`, `wms_physical_counted_qty`, `phantom_inventory_qty`, `true_pickable_atp_qty`). |
+| `GET` | `/api/v1/starvation?shortages_only=false` | Multi-level BOM starvation risk rows from `vw_bom_line_starvation_risk`. |
+| `POST` | `/api/v1/simulate` | Run session-isolated disruption simulation (`transit_delay_days`, `quarantine_defect_pct`, `demand_surge_multiplier`) and return additive waterfall attribution. |
+
+### `POST /api/v1/harmonize/check` Payload
+
+```json
+{
+  "raw_sku": "6204ZZ",
+  "po_part_num": "ENG-BRG-6204-01",
+  "raw_qty": 22,
+  "raw_uom": "BOX_100",
+  "target_uom": "EA",
+  "pack_size_ea": 1.0,
+  "unit_weight_kg": 1.0,
+  "raw_eta_date": "12/10/2026",
+  "supplier_date_fmt": "DD/MM/YYYY"
+}
+```
+
+### `POST /api/v1/simulate` Payload
+
+```json
+{
+  "transit_delay_days": 3,
+  "quarantine_defect_pct": 0.2,
+  "demand_surge_multiplier": 1.25
+}
+```
+
+Constraints: `transit_delay_days` (`0..30`), `quarantine_defect_pct` (`0.0..1.0`), `demand_surge_multiplier` (`0.5..5.0`).
+
+---
+
+## Planner Override & Cryptographic Audit Endpoints
+
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `POST` | `/api/v1/overrides` | Commit a manual SKU/UOM/ETA override to DuckDB and append a SHA-256 hash-chained audit event. |
+| `DELETE` | `/api/v1/overrides/{asn_line_id}?user=api_operator` | Revert an approved override and log a `ROLLBACK_REVERT_TO_BASELINE` audit entry. |
+| `POST` | `/api/v1/overrides/reset` | Clear all planner overrides and log `SYSTEM_RESET_ALL_OVERRIDES`. |
+| `GET` | `/api/v1/audit` | Verify the sequential SHA-256 hash chain (`chain_valid`) and return all audit ledger rows. |
+
+### `POST /api/v1/overrides` Payload
+
+```json
+{
+  "asn_line_id": "ASN-L-9011",
+  "resolved_part_num": "AXL-HUB-DUC-14",
+  "normalized_qty": 600.0,
+  "normalized_uom": "EA",
+  "normalized_eta_date": "2026-10-12",
+  "action": "PLANNER_APPROVED_EXPEDITE",
+  "user": "api_operator"
+}
+```

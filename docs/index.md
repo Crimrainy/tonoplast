@@ -59,9 +59,18 @@ See the [Run & Operations Guide](run-guide.md) for local Python execution, blank
 
 ---
 
+## Technical Reference
+
+- [Canonical Schemas & Column Aliases](reference/schemas.md)
+- [REST API Reference (`/api/v1/*`)](reference/rest-api.md)
+- [Python SDK & Open Core Plugins (`tonoplast.plugins`)](reference/python-and-plugins.md)
+- [Benchmarks & Scalability](reference/benchmarks.md)
+
+---
+
 ## AI & Machine-Readable Index
 
-AI assistants and coding agents can read the compact specification at [`llms.txt`](llms.txt).
+AI assistants and coding agents can read the compact index at [`llms.txt`](llms.txt) or the full technical specification at [`llms-full.txt`](llms-full.txt).
 
 ---
 

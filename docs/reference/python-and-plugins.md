@@ -1,0 +1,98 @@
+# Python SDK & Open Core Plugins
+
+You can embed Tonoplast directly in Python scripts, data pipelines, or custom FastAPI services without launching the Streamlit UI.
+
+## 1. Ingestion & Harmonization Helpers
+
+```python
+from tonoplast.ingestion import load_tabular_file, validate_and_prepare_table
+from tonoplast.engine.harmonizer import (
+    normalize_uom_quantity,
+    parse_asn_date,
+    resolve_supplier_sku,
+)
+
+# Parse CSV/XLSX bytes or path and map columns into a canonical schema
+raw_df = load_tabular_file("supplier_asn.xlsx")
+report = validate_and_prepare_table(raw_df, target_table="ASN_LINES_RAW")
+if not report.is_valid:
+    raise ValueError(f"Missing columns: {report.missing_required}")
+
+# Deterministic UOM, date, and SKU utilities
+qty_ea = normalize_uom_quantity(2, "CASE_24", "EA")          # -> 48.0
+qty_cs = normalize_uom_quantity(1, "CS100", "EA")            # -> 100.0
+eta = parse_asn_date("10.12.26", supplier_date_fmt="MM.DD.YY")  # -> date(2026, 10, 12)
+part, method, conf = resolve_supplier_sku(
+    "6204ZZ",
+    po_part_num="ENG-BRG-6204-01",
+    catalog_map={"6204ZZ": "ENG-BRG-6204-01"},
+)
+```
+
+---
+
+## 2. Running `TonoplastClient` Headlessly
+
+```python
+from tonoplast.engine import TonoplastClient
+
+client = TonoplastClient(
+    data_dir="./workspace_data",
+    db_path=":memory:",
+    demo_mode=False,
+)
+
+client.ingest_table("ASN_LINES_RAW", report.dataframe)
+marts = client.compute_analytical_marts()
+
+print("Exposure summary:", marts["financial_roi_mart"])
+print("Triage rows:", len(marts["triage_queue"]))
+
+# Export the 5-sheet Excel reconciliation pack
+xlsx_bytes = client.export_reconciliation_workbook()
+with open("reconciliation_pack.xlsx", "wb") as fh:
+    fh.write(xlsx_bytes)
+
+client.close()
+```
+
+### Key `TonoplastClient` Methods
+- `ingest_table(table_name, df, persist_csv=True)`: Replaces a table in RAM, optionally saves `<table_name>.csv`, and syncs to DuckDB.
+- `compute_analytical_marts()`: Evaluates all 5 DuckDB views (`inventory_mart`, `asn_lineage_mart`, `bom_risk_mart`, `financial_roi_mart`, `triage_queue`, `telemetry`).
+- `compute_simulation_marts(transit_delay_days=0, quarantine_defect_pct=0.0, demand_surge_multiplier=1.0)`: Evaluates session-isolated scenarios and additive waterfall attribution.
+- `approve_harmonization_override(...)` / `revert_planner_override(...)` / `get_verified_audit_ledger()`: Manages overrides with sequential SHA-256 hash chaining.
+- `export_reconciliation_workbook()`: Builds the 5-sheet `.xlsx` audit workbook in memory.
+
+---
+
+## 3. Open Core Plugin Extension Points (`tonoplast.plugins`)
+
+[`src/tonoplast/engine/plugins.py`](https://github.com/Khprateek/tonoplast/blob/main/src/tonoplast/engine/plugins.py) defines three `Protocol` interfaces discovered automatically at `TonoplastClient` startup via Python `entry_points(group="tonoplast.plugins")`:
+
+1. **`ConnectorPlugin`**: Pulls ERP/EDI tables (`fetch_table(table_name: str, tenant: TenantContext) -> pd.DataFrame`).
+2. **`AuthProvider`**: Resolves active `TenantContext` (`current_tenant()`) and enforces write RBAC (`can_approve_override(tenant)`).
+3. **`NotificationSink`**: Receives shortage/override payloads (`notify_shortage(payload: dict, tenant: TenantContext)`).
+
+### Packaging an External Plugin
+
+```python
+# my_tonoplast_plugin/__init__.py
+from tonoplast.engine.plugins import PluginRegistry, TenantContext
+
+class WebhookAlertSink:
+    def notify_shortage(self, payload: dict, tenant: TenantContext) -> None:
+        # Dispatch alert to Slack, Teams, or webhook endpoint
+        print(f"[{tenant.plant_id}] {payload}")
+
+def register(registry: PluginRegistry) -> None:
+    registry.register_notification_sink(WebhookAlertSink())
+```
+
+Register in the external package's `pyproject.toml`:
+
+```toml
+[project.entry-points."tonoplast.plugins"]
+my_alerts = "my_tonoplast_plugin:register"
+```
+
+Verify active plugins at runtime via `GET /health` (`discovered_plugins`, `connectors`) or `marts["telemetry"]["plugins"]`.

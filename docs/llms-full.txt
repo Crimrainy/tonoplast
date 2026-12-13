@@ -1,0 +1,122 @@
+# Tonoplast — Full Machine-Readable Technical Reference (`llms-full.txt`)
+
+> Tonoplast is an open-core operational supply chain reconciliation engine (MIT License) powered by embedded DuckDB columnar SQL, deterministic Python SKU/UOM/date harmonization UDFs, a FastAPI REST API (`:8000`), and a Streamlit Cockpit UI (`:8501`).
+
+- Docs Site: https://khprateek.github.io/tonoplast/
+- Repository: https://github.com/Khprateek/tonoplast
+- License: MIT
+- Guiding Principle: Deterministic-edge reconciliation (never fabricate numbers, costs, or dates; surface missing fields and exceptions transparently).
+
+---
+
+## 1. Quickstart & Runtime Configuration
+
+### Run Locally or via Docker
+- Docker Compose: `docker compose up -d` (UI on `:8501`, API & Swagger on `:8000/docs`)
+- Container Image: `docker pull ghcr.io/khprateek/tonoplast:latest`
+- Python Unified Entrypoint: `pip install -e ".[dev]" && python scripts/entrypoint.py`
+- Standalone UI / API: `python -m streamlit run src/tonoplast/app/app.py` | `python -m uvicorn tonoplast.api.server:app --reload`
+- Tests: `pytest -v`
+- Docs strict build: `mkdocs build --strict`
+- Scale benchmark: `python -m tonoplast.benchmarks.scale_benchmark --million-rows`
+
+### Environment Variables (`WorkspaceConfig.from_env`)
+- `TONOPLAST_DB_PATH`: DuckDB path (`data/tonoplast_db.duckdb` or `:memory:`)
+- `TONOPLAST_SCHEMA`: Target DuckDB schema (`tonoplast` default)
+- `TONOPLAST_DEMO_MODE`: `false` for clean empty pilot startup; `true` to auto-seed synthetic automotive plant data when empty
+- `TONOPLAST_FACILITY_NAME`, `TONOPLAST_PLANNER_ROLE`
+- `TONOPLAST_CURRENCY_CODE` (`INR`, `USD`, `EUR`, `GBP`, etc.), `TONOPLAST_CURRENCY_SYMBOL`, `TONOPLAST_TIMEZONE`, `TONOPLAST_NUMBER_FORMAT` (`auto`, `indian`, `compact`)
+- `TONOPLAST_PLANNING_HORIZON_HOURS` (`48.0`), `TONOPLAST_CONTRIBUTION_MARGIN_RATIO` (`0.15`)
+- `TONOPLAST_FREIGHT_BASE` (`0.0`), `TONOPLAST_FREIGHT_MAX` (`0.0`), `TONOPLAST_FREIGHT_PER_KG` (`0.0`)
+- `TONOPLAST_API_KEY`: Optional Bearer / `X-API-Key` enforcement on `/api/v1/*`
+- `TONOPLAST_MAX_UPLOAD_MB` (`25`), `TONOPLAST_CORS_ORIGINS`
+- `TONOPLAST_UI_PORT` (`8501`), `TONOPLAST_API_PORT` (`8000`), `DATA_OUTPUT_DIR` (`data/raw`)
+
+---
+
+## 2. Ingestion Pipeline & Canonical Tables (`src/tonoplast/ingestion/loader.py`)
+
+8 uploadable tables in `TEMPLATE_TABLE_ORDER`:
+
+1. `ITEM_MASTER`:
+   - Required: `internal_part_num`, `part_description`, `base_uom`
+   - Aliases include `part_num`, `part_no`, `sku`, `material_code`, `description`, `part_name`, `material_desc`, `base_unit`, `pack_size`, `std_pack`, `unit_cost`, `standard_cost`, `standard_cost_inr`, `safety_stock`, `lead_time_days`, `abc_class`.
+2. `SUPPLIER_MASTER`:
+   - Required: `supplier_id`, `supplier_name`
+   - Aliases include `vendor_id`, `vendor_code`, `vendor_name`, `name`, `tier`, `region`, `date_format`, `otd_rate`, `lead_time_drift`.
+3. `SUPPLIER_CATALOG_CROSS_REF`:
+   - Required: `supplier_id`, `supplier_part_num`, `internal_part_num`
+   - Aliases include `vendor_id`, `vendor_sku`, `raw_supplier_sku`, `part_num`, `sku`, `confidence`, `active`.
+4. `BILL_OF_MATERIALS`:
+   - Required: `parent_part_num`, `component_part_num`, `qty_per_assembly`
+   - Aliases include `parent_sku`, `parent_part`, `assembly_part`, `component_sku`, `child_part`, `component`, `qty_per`, `bom_qty`, `usage_qty`, `scrap_pct`, `level`, `station`, `work_center`.
+5. `WAREHOUSE_INVENTORY_LEDGER` (includes SAP MB52 headers):
+   - Required: `internal_part_num`, `wms_physical_counted_qty`
+   - Aliases include `plant`, `warehouse`, `bin_id`, `bin`, `location`, `storage_location`, `part_num`, `sku`, `material_code`, `material`, `erp_on_hand`, `book_qty`, `physical_qty`, `wms_qty`, `counted_qty`, `unrestricted`, `allocated_qty`, `reserved_qty`, `hold_qty`, `quarantine_qty`, `in_quality_insp`.
+6. `PURCHASE_ORDER_LINES` (includes SAP ME2N headers):
+   - Required: `po_number`, `internal_part_num`, `ordered_qty`
+   - Aliases include `po_no`, `po`, `purchasing_document`, `po_line`, `line_no`, `vendor_id`, `part_num`, `sku`, `material_code`, `material`, `order_qty`, `qty`, `open_quantity`, `uom`, `unit`, `order_unit`, `unit_price_inr`, `price`, `promised_date`, `due_date`, `delivery_date`, `status`.
+7. `PRODUCTION_SCHEDULES`:
+   - Required: `assembly_line_id`, `parent_part_num`, `planned_output_units`
+   - Aliases include `line_id`, `line`, `line_name`, `parent_sku`, `finished_sku`, `product_sku`, `planned_units`, `target_qty`, `finished_unit_value_inr`, `unit_value`, `sales_price`, `burn_rate_hr`, `downtime_cost_hr`, `status`.
+8. `ASN_LINES_RAW`:
+   - Required: `po_number_ref`, `raw_supplier_sku`, `raw_shipped_qty`, `raw_shipped_uom`
+   - Aliases include `line_id`, `dispatch_line_id`, `asn_no`, `asn`, `dispatch_no`, `shipment_id`, `waybill`, `vendor_id`, `vendor_code`, `supplier_code`, `po_number`, `po_no`, `po`, `purchase_order`, `po_line`, `line_number`, `line_no`, `supplier_sku`, `vendor_sku`, `part_number`, `sku`, `item_code`, `shipped_qty`, `qty`, `quantity`, `dispatch_qty`, `shipped_uom`, `uom`, `unit`, `pack_unit`, `ship_date`, `dispatch_date`, `eta_date`, `eta`, `expected_delivery`, `delivery_date`, `carrier`, `transporter`, `logistics_partner`, `vehicle_no`, `truck_no`, `lorry_no`, `channel`, `format`, `erp_status`, `etl_status`, `defect_type`, `reason`.
+
+---
+
+## 3. Harmonization Engine (`src/tonoplast/engine/harmonizer.py`)
+
+- **`normalize_uom_quantity(raw_qty, raw_uom, target_uom, pack_size_ea=1.0, unit_weight_kg=1.0)`**:
+  - Supports delimited and delimiterless pack strings (`BOX_100`, `CASE_24`, `CASE-24`, `CASE/24`, `CASE 24`, `CS100`, `PKT_12`, `CTN_50`, `PALLETS48`, `PKS50`) to `EA` synonyms and `KG`/`KGS`.
+  - Supports bare packs (`BOX`, `BAG`, `CRATE`, `PACK`, `PK`, `PALLET`, `CASE`, `CTN`, `PKT`) scaling by `pack_size_ea` (`> 1.0`, else `100.0` fallback).
+  - Supports `DZN` (12), `GROSS` (144), `PAIR` (2), `TH` (1000), weight/piece conversions (`MT` <-> `KG` <-> `EA`, `LB`, `G`), volume (`LTR` <-> `ML`), and length (`MTR` <-> `MM`).
+- **`resolve_supplier_sku(raw_sku, po_part_num=None, catalog_part_num=None, catalog_map=None)`**:
+  - Pipeline: `EXACT_MATCH` (1.00) -> `REVISION_MISMATCH_SUSPECTED` (0.70) -> `NUMERIC_TRANSPOSITION_SUSPECTED` (0.65) -> `HYPHEN_NORMALIZED` (0.98) -> `VENDOR_PREFIX_STRIPPED` (0.96) -> `VENDOR_CATALOG_ALIAS` (0.95) -> `PO_TOKEN_SIMILARITY` (0.89) -> guarded `JARO_WINKLER_FUZZY` (>= 0.93) / `FUZZY_MATCH_REVIEW_BAND` (0.85–0.93) with adaptive n-gram pre-filtering and dimension-conflict checks -> `PO_LINEAGE_FALLBACK` (0.82) -> `UNRESOLVED` (0.00).
+- **`parse_asn_date(raw_date_str, supplier_date_fmt="YYYY-MM-DD")`**:
+  - Parses 9–10 digit Unix epochs (2000–2050), 5-digit Excel serials (`35000..65000`), compact EDI (`YYYYMMDD`), ISO (`YYYY-MM-DD`, `YYYY/MM/DD`, `YYYY.MM.DD`), delimited regional formats (`DD/MM/YYYY`, `MM/DD/YY`, `DD.MM.YYYY`, `DD-MM-YY`, `M/D/YYYY`) disambiguated by `supplier_date_fmt`, and named-month US/EU formats (`12-October-2026`, `Oct 12, 2026`, `12. Oct 2026`).
+
+---
+
+## 4. Analytical SQL Views (`src/tonoplast/engine/views.sql`)
+
+- `vw_inventory_true_atp`: `phantom_inventory_qty = max(0, erp - wms)`, `true_pickable_atp_qty = max(0, wms - allocated - quality_hold)`.
+- `vw_asn_harmonized_lineage`: Deduplicates identical ASN transmissions (`transmission_seq`), executes SQL fast-path SKU joins, calls `udf_resolve_supplier_sku`, `udf_normalize_uom`, `udf_parse_asn_date`, and applies `ASN_PLANNER_OVERRIDES`.
+- `vw_bom_line_starvation_risk`: Recursive `WITH RECURSIVE` BOM explosion (depth <= 10 with cycle guard) computing `gross_required_qty`, `true_net_deficit_qty`, `hours_to_starvation_harmonized`, `revenue_at_risk_net`, `plant_idle_cost`, and `expedited_freight_cost`.
+- `vw_exposure_summary`: Aggregated financial exposure summary (`unreconciled_exposure`, `net_exposure`, `false_alarm_value_cleared`, `plant_idle_cost`, `contribution_margin_at_risk`, `total_stoppage_exposure`).
+- `vw_triage_dispatch_queue`: Exception-first queue assigning `operational_verdict` (`DUPLICATE_PAYLOAD_SUPPRESSED`, `UNMATCHED_PO`, `SKU_REVIEW_REQUIRED`, `INVALID_OR_MISSING_ETA`, `CRITICAL_SHORT_SHIPMENT_EXPOSED`, `FALSE_STARVATION_CLEARED_BY_UDF`, `SHORT_AGAINST_PO`, `CLEAN_MATCH`, `HARMONIZED_BUFFER_RESTORED`).
+
+---
+
+## 5. REST API Endpoints (`src/tonoplast/api/server.py`)
+
+- `GET /health`
+- `GET /api/v1/summary`
+- `GET /api/v1/triage?verdict=&limit=100`
+- `GET /api/v1/inventory`
+- `GET /api/v1/starvation?shortages_only=false`
+- `POST /api/v1/simulate`
+- `POST /api/v1/harmonize/check`
+- `POST /api/v1/ingest/{table_name}`
+- `GET /api/v1/templates?include_examples=false`
+- `GET /api/v1/templates/{table_name}?format=csv&include_example=false`
+- `GET /api/v1/export/reconciliation`
+- `POST /api/v1/overrides`, `DELETE /api/v1/overrides/{asn_line_id}`, `POST /api/v1/overrides/reset`, `GET /api/v1/audit`
+- `POST /api/v1/workspace/load-demo`, `POST /api/v1/workspace/clear`
+
+---
+
+## 6. Python API & Open Core Extensions (`src/tonoplast/engine/`)
+
+- `TonoplastClient`, `get_shared_client()`, `reset_shared_clients()`
+- `PluginRegistry`, `TenantContext`, `ConnectorPlugin`, `AuthProvider`, `NotificationSink` (auto-discovered via `tonoplast.plugins` entry points).
+
+---
+
+## 7. Reference Benchmarks (`scale_benchmark.py --million-rows`)
+
+- Pure in-process DuckDB columnar aggregation (`GENERATE_SERIES`):
+  - `10,000` rows: `2.32 ms` (`4.31M rows/sec`, `0.0 MB` network egress)
+  - `100,000` rows: `3.55 ms` (`28.17M rows/sec`, `0.0 MB` network egress)
+  - `1,000,000` rows: `15.90 ms` (`62.89M rows/sec`, `0.0 MB` network egress)
+- End-to-end 5-mart + Python UDF reconciliation (`500`–`10,000` ASN rows): `446.43 ms` at `500` rows (`1,120 rows/sec`) to `2,347.88 ms` at `10,000` rows (`4,259 rows/sec`).

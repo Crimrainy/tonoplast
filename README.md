@@ -143,7 +143,8 @@ Covers UOM/SKU/date harmonization, DuckDB analytical SQL views, recursive multi-
 
 ## Documentation & Problem Guides
 
-- [Full Docs Site](https://khprateek.github.io/tonoplast/) &nbsp;|&nbsp; [AI Index (`llms.txt`)](docs/llms.txt)
+- [Full Docs Site](https://khprateek.github.io/tonoplast/) &nbsp;|&nbsp; [AI Index (`llms.txt`)](docs/llms.txt) &nbsp;|&nbsp; [Full AI Spec (`llms-full.txt`)](docs/llms-full.txt) &nbsp;|&nbsp; [Agent Guide (`AGENTS.md`)](AGENTS.md)
+- [Canonical Schemas & Column Aliases](docs/reference/schemas.md) &nbsp;|&nbsp; [REST API Reference](docs/reference/rest-api.md) &nbsp;|&nbsp; [Python SDK & Plugins](docs/reference/python-and-plugins.md) &nbsp;|&nbsp; [Benchmarks](docs/reference/benchmarks.md)
 - [Fix Supplier SKU & UOM Drift](docs/guides/sku-uom-harmonization.md)
 - [Catch Phantom Inventory with True ATP](docs/guides/true-atp-phantom-stock.md)
 - [Multi-Level BOM Starvation in SQL](docs/guides/bom-starvation-sql.md)
