@@ -6,13 +6,13 @@
   <br><br>
   <p><b>Open-Core Operational Reconciliation, SKU/UOM Harmonization &amp; BOM Shortage-Risk Engine</b></p>
   <p>
-    <a href="https://github.com/Khprateek/tonoplast/actions/workflows/ci.yml"><img src="https://github.com/Khprateek/tonoplast/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+    <a href="https://github.com/tonoplast-labs/tonoplast/actions/workflows/ci.yml"><img src="https://github.com/tonoplast-labs/tonoplast/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2F6B4F.svg" alt="MIT License" /></a>
-    <a href="https://github.com/Khprateek/tonoplast/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22"><img src="https://img.shields.io/github/issues/Khprateek/tonoplast/good%20first%20issue?label=good%20first%20issues&color=2F6B4F" alt="Good First Issues" /></a>
-    <a href="https://github.com/Khprateek/tonoplast/stargazers"><img src="https://img.shields.io/github/stars/Khprateek/tonoplast?style=social" alt="GitHub Stars" /></a>
+    <a href="https://github.com/tonoplast-labs/tonoplast/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22"><img src="https://img.shields.io/github/issues/tonoplast-labs/tonoplast/good%20first%20issue?label=good%20first%20issues&color=2F6B4F" alt="Good First Issues" /></a>
+    <a href="https://github.com/tonoplast-labs/tonoplast/stargazers"><img src="https://img.shields.io/github/stars/tonoplast-labs/tonoplast?style=social" alt="GitHub Stars" /></a>
   </p>
   <p>
-    <a href="https://khprateek.github.io/tonoplast/"><b>Documentation</b></a> &nbsp;|&nbsp;
+    <a href="https://tonoplast-labs.github.io/tonoplast/"><b>Documentation</b></a> &nbsp;|&nbsp;
     <a href="docs/run-guide.md"><b>Quickstart &amp; Run Guide</b></a> &nbsp;|&nbsp;
     <a href="ROADMAP.md"><b>Roadmap</b></a> &nbsp;|&nbsp;
     <a href="CONTRIBUTING.md"><b>Contributing</b></a> &nbsp;|&nbsp;
@@ -54,7 +54,7 @@ One-click currency-neutral workbook export (`GET /api/v1/export/reconciliation`)
 docker compose up -d
 
 # Or pull a released image from GitHub Container Registry:
-# docker pull ghcr.io/khprateek/tonoplast:latest
+# docker pull ghcr.io/tonoplast-labs/tonoplast:latest
 ```
 
 Starts with a clean empty workspace (`TONOPLAST_DEMO_MODE=false`): download starter templates in **Tab 3 (Import & Templates)**, upload your `.csv`/`.xlsx` sheets, or click **Load Sample Manufacturing Dataset** in **Tab 1** to explore prebuilt plant data.
@@ -143,7 +143,7 @@ Covers UOM/SKU/date harmonization, DuckDB analytical SQL views, recursive multi-
 
 ## Documentation & Problem Guides
 
-- [Full Docs Site](https://khprateek.github.io/tonoplast/) &nbsp;|&nbsp; [AI Index (`llms.txt`)](docs/llms.txt) &nbsp;|&nbsp; [Full AI Spec (`llms-full.txt`)](docs/llms-full.txt) &nbsp;|&nbsp; [Agent Guide (`AGENTS.md`)](AGENTS.md)
+- [Full Docs Site](https://tonoplast-labs.github.io/tonoplast/) &nbsp;|&nbsp; [AI Index (`llms.txt`)](docs/llms.txt) &nbsp;|&nbsp; [Full AI Spec (`llms-full.txt`)](docs/llms-full.txt) &nbsp;|&nbsp; [Agent Guide (`AGENTS.md`)](AGENTS.md)
 - [Canonical Schemas & Column Aliases](docs/reference/schemas.md) &nbsp;|&nbsp; [REST API Reference](docs/reference/rest-api.md) &nbsp;|&nbsp; [Python SDK & Plugins](docs/reference/python-and-plugins.md) &nbsp;|&nbsp; [Benchmarks](docs/reference/benchmarks.md)
 - [Fix Supplier SKU & UOM Drift](docs/guides/sku-uom-harmonization.md)
 - [Catch Phantom Inventory with True ATP](docs/guides/true-atp-phantom-stock.md)

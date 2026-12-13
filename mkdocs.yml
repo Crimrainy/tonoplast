@@ -3,9 +3,9 @@ site_description: >-
   Open-core operational reconciliation engine turning messy supplier, inventory,
   and dispatch spreadsheets into verified stock truth, prevented shortages, and
   recovered cash without an ERP overhaul.
-site_url: https://khprateek.github.io/tonoplast/
-repo_url: https://github.com/Khprateek/tonoplast
-repo_name: Khprateek/tonoplast
+site_url: https://tonoplast-labs.github.io/tonoplast/
+repo_url: https://github.com/tonoplast-labs/tonoplast
+repo_name: tonoplast-labs/tonoplast
 docs_dir: docs
 exclude_docs: |
   overrides/

@@ -20,7 +20,7 @@ Tonoplast Community (MIT License) embeds DuckDB columnar SQL, Python harmonizati
 ## Install & Run
 
 - Docker Compose: `docker compose up -d`
-- Container Registry: `docker pull ghcr.io/khprateek/tonoplast:latest`
+- Container Registry: `docker pull ghcr.io/tonoplast-labs/tonoplast:latest`
 - Python Unified Entrypoint: `pip install -e ".[dev]" && python scripts/entrypoint.py`
 - Clean Pilot Startup (No Synthetic Demo Data): set `TONOPLAST_DEMO_MODE=false`
 - Optional API Protection & Multi-Currency: `TONOPLAST_API_KEY`, `TONOPLAST_MAX_UPLOAD_MB`, `TONOPLAST_CURRENCY_CODE` (`INR`, `USD`, `EUR`, `GBP`)
@@ -37,16 +37,16 @@ Tonoplast Community (MIT License) embeds DuckDB columnar SQL, Python harmonizati
 
 ## Documentation
 
-- [Full Technical Spec (`llms-full.txt`)](https://khprateek.github.io/tonoplast/llms-full.txt)
-- [Overview](https://khprateek.github.io/tonoplast/)
-- [Quickstart & Run Guide](https://khprateek.github.io/tonoplast/run-guide/)
-- [Fix Supplier SKU & UOM Drift](https://khprateek.github.io/tonoplast/guides/sku-uom-harmonization/)
-- [True ATP & Phantom Inventory](https://khprateek.github.io/tonoplast/guides/true-atp-phantom-stock/)
-- [Multi-Level BOM Starvation in SQL](https://khprateek.github.io/tonoplast/guides/bom-starvation-sql/)
-- [SAP, Tally & Zoho CSV Reconciliation](https://khprateek.github.io/tonoplast/guides/spreadsheet-erp-reconciliation/)
-- [Canonical Schemas & Column Aliases](https://khprateek.github.io/tonoplast/reference/schemas/)
-- [REST API Reference](https://khprateek.github.io/tonoplast/reference/rest-api/)
-- [Python SDK & Open Core Plugins](https://khprateek.github.io/tonoplast/reference/python-and-plugins/)
-- [Benchmarks & Scalability](https://khprateek.github.io/tonoplast/reference/benchmarks/)
-- [FAQ & Comparison](https://khprateek.github.io/tonoplast/faq-and-comparison/)
-- [GitHub Repository](https://github.com/Khprateek/tonoplast)
+- [Full Technical Spec (`llms-full.txt`)](https://tonoplast-labs.github.io/tonoplast/llms-full.txt)
+- [Overview](https://tonoplast-labs.github.io/tonoplast/)
+- [Quickstart & Run Guide](https://tonoplast-labs.github.io/tonoplast/run-guide/)
+- [Fix Supplier SKU & UOM Drift](https://tonoplast-labs.github.io/tonoplast/guides/sku-uom-harmonization/)
+- [True ATP & Phantom Inventory](https://tonoplast-labs.github.io/tonoplast/guides/true-atp-phantom-stock/)
+- [Multi-Level BOM Starvation in SQL](https://tonoplast-labs.github.io/tonoplast/guides/bom-starvation-sql/)
+- [SAP, Tally & Zoho CSV Reconciliation](https://tonoplast-labs.github.io/tonoplast/guides/spreadsheet-erp-reconciliation/)
+- [Canonical Schemas & Column Aliases](https://tonoplast-labs.github.io/tonoplast/reference/schemas/)
+- [REST API Reference](https://tonoplast-labs.github.io/tonoplast/reference/rest-api/)
+- [Python SDK & Open Core Plugins](https://tonoplast-labs.github.io/tonoplast/reference/python-and-plugins/)
+- [Benchmarks & Scalability](https://tonoplast-labs.github.io/tonoplast/reference/benchmarks/)
+- [FAQ & Comparison](https://tonoplast-labs.github.io/tonoplast/faq-and-comparison/)
+- [GitHub Repository](https://github.com/tonoplast-labs/tonoplast)

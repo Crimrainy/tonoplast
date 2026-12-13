@@ -2,7 +2,7 @@
 
 Sub-tier supplier dispatch sheets (`ASN_LINES_RAW`) frequently break rigid ERP imports for predictable data reasons: a vendor ships `10 BOX_100` instead of `1,000 EA`, strips hyphens (`6204ZZ` vs. `ENG-BRG-6204-01`), or sends `12/10/2026` alongside Unix epochs and Excel date serials.
 
-**Tonoplast** solves this deterministically in [`src/tonoplast/engine/harmonizer.py`](https://github.com/Khprateek/tonoplast/blob/main/src/tonoplast/engine/harmonizer.py) and registers the functions directly inside **DuckDB** (`udf_resolve_supplier_sku`, `udf_normalize_uom`, `udf_parse_asn_date`) so normalization runs in-process without external ETL hops.
+**Tonoplast** solves this deterministically in [`src/tonoplast/engine/harmonizer.py`](https://github.com/tonoplast-labs/tonoplast/blob/main/src/tonoplast/engine/harmonizer.py) and registers the functions directly inside **DuckDB** (`udf_resolve_supplier_sku`, `udf_normalize_uom`, `udf_parse_asn_date`) so normalization runs in-process without external ETL hops.
 
 ---
 

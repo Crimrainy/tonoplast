@@ -8,13 +8,13 @@ Our guiding architectural principle is **deterministic-edge reconciliation** (*n
 
 ## Released — `v0.2.0` (Current Release)
 
-Built on the [`v0.1.0`](https://github.com/Khprateek/tonoplast/releases/tag/v0.1.0) DuckDB baseline, `v0.2.0` delivers production-pilot foundations:
+Built on the [`v0.1.0`](https://github.com/tonoplast-labs/tonoplast/releases/tag/v0.1.0) DuckDB baseline, `v0.2.0` delivers production-pilot foundations:
 
 - **Unified Shared Engine & Clean Pilot Startup (`TONOPLAST_DEMO_MODE`)**: Shared UI/API DuckDB state synchronization (`get_shared_client`, `state_version`), `TONOPLAST_DEMO_MODE=false` empty-workspace boot without synthetic demo overwrites, empty-data crash guards, and downloadable blank/sample `.csv` & 8-sheet `.xlsx` starter templates (`GET /api/v1/templates`).
 - **Multi-Currency, Locale & Live Metrics**: Configurable `WorkspaceConfig` (`TONOPLAST_CURRENCY_CODE`, `TONOPLAST_CURRENCY_SYMBOL`, `TONOPLAST_TIMEZONE`, `TONOPLAST_NUMBER_FORMAT` across INR `L/Cr` and compact `K/M/B`) with live DuckDB metrics replacing static UI demo labels.
 - **1-Click 5-Sheet Reconciliation Pack Export**: `GET /api/v1/export/reconciliation` and Cockpit export buttons generating formatted Excel workbooks (`Executive_Summary`, `ASN_Reconciliation` with `qty_variance`, `True_ATP_&_Phantom_Stock`, `BOM_Starvation_Risks`, `SHA256_Audit_Ledger`).
 - **API Guardrails, Plugin Discovery & Hardened Container**: Optional `TONOPLAST_API_KEY` auth, chunked upload limits (`TONOPLAST_MAX_UPLOAD_MB`), `AuthProvider` route enforcement, configurable CORS, automatic `tonoplast.plugins` entry-point loading, and non-root `USER tonoplast` Docker execution.
-- **Documentation & Community Foundations**: MkDocs Material site (`docs/`, `llms.txt`, `sitemap.xml`), GitHub Issue/PR forms, problem-first guides, and CI/GHCR container publishing (`ghcr.io/khprateek/tonoplast`).
+- **Documentation & Community Foundations**: MkDocs Material site (`docs/`, `llms.txt`, `sitemap.xml`), GitHub Issue/PR forms, problem-first guides, and CI/GHCR container publishing (`ghcr.io/tonoplast-labs/tonoplast`).
 
 ---
 

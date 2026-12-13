@@ -67,7 +67,7 @@ client.close()
 
 ## 3. Open Core Plugin Extension Points (`tonoplast.plugins`)
 
-[`src/tonoplast/engine/plugins.py`](https://github.com/Khprateek/tonoplast/blob/main/src/tonoplast/engine/plugins.py) defines three `Protocol` interfaces discovered automatically at `TonoplastClient` startup via Python `entry_points(group="tonoplast.plugins")`:
+[`src/tonoplast/engine/plugins.py`](https://github.com/tonoplast-labs/tonoplast/blob/main/src/tonoplast/engine/plugins.py) defines three `Protocol` interfaces discovered automatically at `TonoplastClient` startup via Python `entry_points(group="tonoplast.plugins")`:
 
 1. **`ConnectorPlugin`**: Pulls ERP/EDI tables (`fetch_table(table_name: str, tenant: TenantContext) -> pd.DataFrame`).
 2. **`AuthProvider`**: Resolves active `TenantContext` (`current_tenant()`) and enforces write RBAC (`can_approve_override(tenant)`).

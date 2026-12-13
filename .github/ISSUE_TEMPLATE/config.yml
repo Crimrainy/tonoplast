@@ -1,8 +1,8 @@
 blank_issues_enabled: true
 contact_links:
   - name: Security Vulnerability Disclosure
-    url: https://github.com/Khprateek/tonoplast/security/advisories/new
+    url: https://github.com/tonoplast-labs/tonoplast/security/advisories/new
     about: Please report security vulnerabilities privately via GitHub Security Advisories instead of a public issue.
   - name: Roadmap & Planned Packs
-    url: https://github.com/Khprateek/tonoplast/blob/main/ROADMAP.md
+    url: https://github.com/tonoplast-labs/tonoplast/blob/main/ROADMAP.md
     about: Check Phase 1–3 milestones before opening a new feature request.

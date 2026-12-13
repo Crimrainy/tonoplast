@@ -36,7 +36,7 @@ Download the currency-neutral 5-sheet audit pack (`Executive_Summary`, `ASN_Reco
 docker compose up -d
 
 # Or pull the prebuilt image from GitHub Container Registry
-docker pull ghcr.io/khprateek/tonoplast:latest
+docker pull ghcr.io/tonoplast-labs/tonoplast:latest
 ```
 
 To boot cleanly on your own spreadsheets with zero synthetic demo data:
@@ -76,4 +76,4 @@ AI assistants and coding agents can read the compact index at [`llms.txt`](llms.
 
 ## Support the Project
 
-If Tonoplast saves your team reconciliation hours, consider [starring the repository on GitHub](https://github.com/Khprateek/tonoplast) — it helps other operations engineers and contributors discover the project.
+If Tonoplast saves your team reconciliation hours, consider [starring the repository on GitHub](https://github.com/tonoplast-labs/tonoplast) — it helps other operations engineers and contributors discover the project.

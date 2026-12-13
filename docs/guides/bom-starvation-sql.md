@@ -8,7 +8,7 @@ When one sub-assembly component falls short at the warehouse gate, spreadsheet V
 
 ## Recursive BOM Explosion Architecture (`vw_bom_line_starvation_risk`)
 
-Inside [`src/tonoplast/engine/views.sql`](https://github.com/Khprateek/tonoplast/blob/main/src/tonoplast/engine/views.sql), `vw_bom_line_starvation_risk`:
+Inside [`src/tonoplast/engine/views.sql`](https://github.com/tonoplast-labs/tonoplast/blob/main/src/tonoplast/engine/views.sql), `vw_bom_line_starvation_risk`:
 
 1. **Explodes arbitrary BOM depths (`bom_tree`)**: Starts at `bom_level = 1` and traverses child sub-assemblies up to 10 levels deep (`bt.bom_depth < 10`) with cycle protection (`INSTR(...) = 0`) and compounding `scrap_allowance_pct`.
 2. **Joins physical supply + harmonized in-transit ASNs**: Sums pickable stock from `vw_inventory_true_atp` plus open PO deliveries reconciled through `vw_asn_harmonized_lineage`.

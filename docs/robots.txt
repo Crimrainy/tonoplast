@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://khprateek.github.io/tonoplast/sitemap.xml
+Sitemap: https://tonoplast-labs.github.io/tonoplast/sitemap.xml

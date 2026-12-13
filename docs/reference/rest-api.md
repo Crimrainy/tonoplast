@@ -1,6 +1,6 @@
 # REST API Reference
 
-Tonoplast exposes a FastAPI REST API (`:8000` by default) defined in [`src/tonoplast/api/server.py`](https://github.com/Khprateek/tonoplast/blob/main/src/tonoplast/api/server.py). Interactive Swagger and ReDoc specs run live at `/docs` and `/redoc`.
+Tonoplast exposes a FastAPI REST API (`:8000` by default) defined in [`src/tonoplast/api/server.py`](https://github.com/tonoplast-labs/tonoplast/blob/main/src/tonoplast/api/server.py). Interactive Swagger and ReDoc specs run live at `/docs` and `/redoc`.
 
 ## Authentication & Guardrails
 

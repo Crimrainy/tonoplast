@@ -18,7 +18,7 @@ If `WAREHOUSE_INVENTORY_LEDGER` records `1,000` units on book, but physical cycl
 
 ## How Tonoplast Computes True ATP in DuckDB
 
-In [`src/tonoplast/engine/views.sql`](https://github.com/Khprateek/tonoplast/blob/main/src/tonoplast/engine/views.sql), `vw_inventory_true_atp` joins `WAREHOUSE_INVENTORY_LEDGER` with `ITEM_MASTER` and computes:
+In [`src/tonoplast/engine/views.sql`](https://github.com/tonoplast-labs/tonoplast/blob/main/src/tonoplast/engine/views.sql), `vw_inventory_true_atp` joins `WAREHOUSE_INVENTORY_LEDGER` with `ITEM_MASTER` and computes:
 
 - **True Pickable ATP**:
   ```sql

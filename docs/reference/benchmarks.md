@@ -1,6 +1,6 @@
 # Benchmarks & Scalability
 
-Tonoplast includes a reproducible benchmark suite in [`src/tonoplast/benchmarks/scale_benchmark.py`](https://github.com/Khprateek/tonoplast/blob/main/src/tonoplast/benchmarks/scale_benchmark.py) that measures two distinct workloads:
+Tonoplast includes a reproducible benchmark suite in [`src/tonoplast/benchmarks/scale_benchmark.py`](https://github.com/tonoplast-labs/tonoplast/blob/main/src/tonoplast/benchmarks/scale_benchmark.py) that measures two distinct workloads:
 
 1. **End-to-End Mixed Pipeline (`500`–`10,000` ASN rows):** Compares Tonoplast's full DuckDB SQL view graph + Python harmonization UDF calls against an in-memory row-by-row Python dictionary loop.
 2. **Pure Columnar SQL Aggregation (`10,000`–`1,000,000` rows):** Measures in-process DuckDB `GENERATE_SERIES` columnar aggregation throughput vs. serialized external ETL network egress.

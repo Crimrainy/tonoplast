@@ -1,6 +1,6 @@
 # Canonical Schemas & Column Auto-Mapping Reference
 
-Tonoplast normalizes incoming `.csv`, `.xlsx`, and `.xlsm` files via [`src/tonoplast/ingestion/loader.py`](https://github.com/Khprateek/tonoplast/blob/main/src/tonoplast/ingestion/loader.py) before syncing into DuckDB (`src/tonoplast/engine/schema.sql`).
+Tonoplast normalizes incoming `.csv`, `.xlsx`, and `.xlsm` files via [`src/tonoplast/ingestion/loader.py`](https://github.com/tonoplast-labs/tonoplast/blob/main/src/tonoplast/ingestion/loader.py) before syncing into DuckDB (`src/tonoplast/engine/schema.sql`).
 
 Headers are normalized with lowercase alphanumeric underscores (`re.sub(r"[^a-z0-9]+", "_", col.strip().lower()).strip("_")`), so `"In Quality Insp."` matches `"in_quality_insp"`, `"Purchasing Document"` matches `"purchasing_document"`, and `"Shipped Qty"` matches `"shipped_qty"`.
 
@@ -142,7 +142,7 @@ Headers are normalized with lowercase alphanumeric underscores (`re.sub(r"[^a-z0
 
 ## Internal Engine & Audit Tables
 
-In addition to the 8 ingestion tables above, [`src/tonoplast/engine/schema.sql`](https://github.com/Khprateek/tonoplast/blob/main/src/tonoplast/engine/schema.sql) manages 4 internal DuckDB tables:
+In addition to the 8 ingestion tables above, [`src/tonoplast/engine/schema.sql`](https://github.com/tonoplast-labs/tonoplast/blob/main/src/tonoplast/engine/schema.sql) manages 4 internal DuckDB tables:
 - `ASN_PLANNER_OVERRIDES`: Approved SKU/UOM/ETA overrides (`asn_line_id` primary key).
 - `AUDIT_LOG_LEDGER`: Sequential SHA-256 hash-chained log (`sha256_hash`, `prev_hash`).
 - `SIMULATION_PARAMETERS`: Session-isolated what-if stress test sliders keyed by `session_id`.

@@ -50,11 +50,11 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://khprateek.github.io/tonoplast/"
-Documentation = "https://khprateek.github.io/tonoplast/"
-Repository = "https://github.com/Khprateek/tonoplast"
-Issues = "https://github.com/Khprateek/tonoplast/issues"
-Changelog = "https://github.com/Khprateek/tonoplast/releases"
+Homepage = "https://tonoplast-labs.github.io/tonoplast/"
+Documentation = "https://tonoplast-labs.github.io/tonoplast/"
+Repository = "https://github.com/tonoplast-labs/tonoplast"
+Issues = "https://github.com/tonoplast-labs/tonoplast/issues"
+Changelog = "https://github.com/tonoplast-labs/tonoplast/releases"
 
 [project.optional-dependencies]
 dev = [

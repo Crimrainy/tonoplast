@@ -42,7 +42,7 @@ Recommended upload sequence across `TABLE_SCHEMAS`:
 7. `PRODUCTION_SCHEDULES` (active lines, target units, optional burn rates)
 8. `ASN_LINES_RAW` (supplier dispatch sheets queued for reconciliation)
 
-Common column names (`Vendor SKU`, `Qty`, `Unit`, `PO No`, `ETA`, `Physical Qty`, `Hold Qty`, `Part No`, `Unit Cost`) are mapped automatically by `auto_map_columns()` in [`loader.py`](https://github.com/Khprateek/tonoplast/blob/main/src/tonoplast/ingestion/loader.py). Missing optional financial or date fields default transparently to `0.0` or blank with explicit warnings.
+Common column names (`Vendor SKU`, `Qty`, `Unit`, `PO No`, `ETA`, `Physical Qty`, `Hold Qty`, `Part No`, `Unit Cost`) are mapped automatically by `auto_map_columns()` in [`loader.py`](https://github.com/tonoplast-labs/tonoplast/blob/main/src/tonoplast/ingestion/loader.py). Missing optional financial or date fields default transparently to `0.0` or blank with explicit warnings.
 
 ---
 
