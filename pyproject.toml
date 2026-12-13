@@ -35,13 +35,6 @@ classifiers = [
     "Topic :: Office/Business",
     "Topic :: Scientific/Engineering :: Information Analysis",
 ]
-
-[project.urls]
-Homepage = "https://khprateek.github.io/tonoplast/"
-Documentation = "https://khprateek.github.io/tonoplast/"
-Repository = "https://github.com/Khprateek/tonoplast"
-Issues = "https://github.com/Khprateek/tonoplast/issues"
-Changelog = "https://github.com/Khprateek/tonoplast/releases"
 dependencies = [
     "duckdb>=1.2.0",
     "openpyxl>=3.1.2",
@@ -55,6 +48,13 @@ dependencies = [
     "python-multipart>=0.0.9",
     "python-dotenv>=1.0.1",
 ]
+
+[project.urls]
+Homepage = "https://khprateek.github.io/tonoplast/"
+Documentation = "https://khprateek.github.io/tonoplast/"
+Repository = "https://github.com/Khprateek/tonoplast"
+Issues = "https://github.com/Khprateek/tonoplast/issues"
+Changelog = "https://github.com/Khprateek/tonoplast/releases"
 
 [project.optional-dependencies]
 dev = [
