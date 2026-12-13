@@ -205,23 +205,44 @@ def test_uom_normalization_subtier_pack_aliases() -> None:
     assert normalize_uom_quantity(2.0, "PACKET_12", "EA") == 24.0
     assert normalize_uom_quantity(2.0, "CASE_24", "PCS") == 48.0
     assert normalize_uom_quantity(2.0, "case_24", "ea") == 48.0
+    # Delimiterless pack strings (e.g. CS100 from the issue template) and PALLETS/PKS.
+    assert normalize_uom_quantity(1.0, "CS100", "EA") == 100.0
+    assert normalize_uom_quantity(2.0, "CS24", "EA") == 48.0
+    assert normalize_uom_quantity(1.0, "BOX100", "EA") == 100.0
+    assert normalize_uom_quantity(3.0, "PKT12", "EA") == 36.0
+    assert normalize_uom_quantity(1.0, "CTN50", "EA") == 50.0
+    assert normalize_uom_quantity(2.0, "PKS50", "EA") == 100.0
+    assert normalize_uom_quantity(1.0, "PALLETS48", "EA") == 48.0
+    assert normalize_uom_quantity(2.0, "PALLETS_48", "EA") == 96.0
+    assert normalize_uom_quantity(1.0, "CS100", "KG", unit_weight_kg=0.5) == 50.0
     # Bare pack tokens scale by pack_size_ea, mirroring the BOX fallback.
     assert normalize_uom_quantity(2.0, "CASE", "EA", pack_size_ea=24.0) == 48.0
     assert normalize_uom_quantity(2.0, "PKT", "EA", pack_size_ea=12.0) == 24.0
     assert normalize_uom_quantity(2.0, "CTN", "EA", pack_size_ea=50.0) == 100.0
     assert normalize_uom_quantity(2.0, "CARTON", "EA", pack_size_ea=50.0) == 100.0
+    assert normalize_uom_quantity(2.0, "PKS", "EA", pack_size_ea=50.0) == 100.0
+    assert normalize_uom_quantity(2.0, "PALLETS", "EA", pack_size_ea=48.0) == 96.0
+    # Default pack_size_ea=1.0 is "unknown" -> 100.0 fallback, aligned for EA and KG.
     assert normalize_uom_quantity(1.0, "CASE", "EA", pack_size_ea=1.0) == 100.0
+    assert normalize_uom_quantity(2.0, "CASE", "EA", pack_size_ea=1.0) == 200.0
+    assert normalize_uom_quantity(2.0, "CASE", "KG", pack_size_ea=1.0, unit_weight_kg=0.5) == 100.0
+    assert normalize_uom_quantity(1.0, "CASE", "KG", unit_weight_kg=0.5) == 50.0
     # Pack to weight: qty * pack count * unit weight.
     assert normalize_uom_quantity(2.0, "CASE_24", "KG", unit_weight_kg=0.5) == 24.0
     assert normalize_uom_quantity(2.0, "CASE", "KG", pack_size_ea=24.0, unit_weight_kg=0.5) == 24.0
     assert normalize_uom_quantity(1.0, "CTN_50", "KG", unit_weight_kg=0.5) == 25.0
-    # Synonym map canonicalizes the new pack tokens.
-    assert UOM_SYNONYM_MAP["CASE"] == "CASE"
+    # Synonym map canonicalizes pack tokens; canonical tokens use .get fallback (no identity entries).
+    assert "CASE" not in UOM_SYNONYM_MAP
+    assert UOM_SYNONYM_MAP.get("CASE", "CASE") == "CASE"
     assert UOM_SYNONYM_MAP["CASES"] == "CASE"
-    assert UOM_SYNONYM_MAP["CTN"] == "CTN"
+    assert "CTN" not in UOM_SYNONYM_MAP
+    assert UOM_SYNONYM_MAP.get("CTN", "CTN") == "CTN"
     assert UOM_SYNONYM_MAP["CARTON"] == "CTN"
-    assert UOM_SYNONYM_MAP["PKT"] == "PKT"
+    assert "PKT" not in UOM_SYNONYM_MAP
+    assert UOM_SYNONYM_MAP.get("PKT", "PKT") == "PKT"
     assert UOM_SYNONYM_MAP["PACKET"] == "PKT"
+    assert UOM_SYNONYM_MAP["PALLETS"] == "PALLET"
+    assert UOM_SYNONYM_MAP["PKS"] == "PK"
 
 
 def test_multiformat_regional_date_parsing_dot_hyphen() -> None:

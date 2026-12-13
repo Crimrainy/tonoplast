@@ -128,31 +128,28 @@ UOM_SYNONYM_MAP: Dict[str, str] = {
     "MILLILITERS": "ML",
     "MILLIMETER": "MM",
     "MILLIMETERS": "MM",
-    "DZN": "DZN",
+    # Canonical tokens (CASE, CTN, PKT, PK, BOX, BAG, DZN, GROSS, PAIR, TH, ...)
+    # need no identity entry: normalize_uom_quantity falls back to the token itself.
     "DOZ": "DZN",
     "DOZEN": "DZN",
-    "GROSS": "GROSS",
     "GRS": "GROSS",
-    "PAIR": "PAIR",
     "PR": "PAIR",
     "PRS": "PAIR",
     "PAIRS": "PAIR",
     "THOUSAND": "TH",
-    "TH": "TH",
-    "CASE": "CASE",
     "CASES": "CASE",
     "CS": "CASE",
-    "CTN": "CTN",
     "CTNS": "CTN",
     "CARTON": "CTN",
     "CARTONS": "CTN",
-    "PKT": "PKT",
     "PKTS": "PKT",
     "PACKET": "PKT",
     "PACKETS": "PKT",
     "PKG": "PK",
     "PKGS": "PK",
+    "PKS": "PK",
     "PLT": "PALLET",
+    "PALLETS": "PALLET",
     "BX": "BOX",
     "BOXES": "BOX",
     "BAGS": "BAG",
@@ -185,9 +182,11 @@ def normalize_uom_quantity(
     tgt = (target_uom or "EA").strip().upper()
     ea_synonyms = {"EA", "EACH", "PCS", "PIECES", "NOS", "UNITS", "NO"}
 
+    # Delimiter is optional so delimiterless forms (e.g. CS100, PKT12) also match.
     pack_match = re.match(
-        r"^(?:CASES|CARTONS|PACKETS|BOXES|CRATES|PACKS|BAGS|CASE|CARTON|PACKET|PALLET|"
-        r"CTNS|PKTS|PKGS|BOX|BAG|CRATE|PACK|CTN|PKT|PKG|PLT|CS|BX|PK)[_\s\-/]+(\d+)$",
+        r"^(?:CASES|CARTONS|PACKETS|BOXES|CRATES|PACKS|BAGS|PALLETS|"
+        r"CTNS|PKTS|PKGS|PKS|CASE|CARTON|PACKET|PALLET|"
+        r"BOX|BAG|CRATE|PACK|CTN|PKT|PKG|PLT|CS|BX|PK)[_\s\-/]*(\d+)$",
         src,
     )
     if pack_match and (tgt in ea_synonyms or UOM_SYNONYM_MAP.get(tgt) in ea_synonyms):
@@ -217,6 +216,8 @@ def normalize_uom_quantity(
     if src == tgt:
         return round(qty, 2)
 
+    # pack_size_ea defaults to 1.0 meaning "unknown": both bare-pack branches
+    # below treat <= 1.0 as unknown and fall back to 100.0 (see -> KG branch).
     if src in {"BOX", "BAG", "CRATE", "PACK", "PK", "PALLET", "CASE", "CTN", "PKT"} and tgt in ea_synonyms:
         multiplier = float(pack_size_ea) if pack_size_ea and pack_size_ea > 1.0 else 100.0
         return round(qty * multiplier, 2)
@@ -253,7 +254,8 @@ def normalize_uom_quantity(
 
     if src in {"BOX", "BAG", "CRATE", "PACK", "PK", "PALLET", "CASE", "CTN", "PKT"} and tgt == "KG":
         if unit_weight_kg and unit_weight_kg > 0:
-            effective_pack = float(pack_size_ea) if pack_size_ea and pack_size_ea > 0 else 100.0
+            # Align with the -> EA branch: default pack_size_ea=1.0 is "unknown" -> 100.0.
+            effective_pack = float(pack_size_ea) if pack_size_ea and pack_size_ea > 1.0 else 100.0
             return round(qty * effective_pack * float(unit_weight_kg), 2)
         return 0.0
 
