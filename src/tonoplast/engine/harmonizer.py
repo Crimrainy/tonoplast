@@ -128,17 +128,33 @@ UOM_SYNONYM_MAP: Dict[str, str] = {
     "MILLILITERS": "ML",
     "MILLIMETER": "MM",
     "MILLIMETERS": "MM",
-    "DZN": "DZN",
+    # Canonical tokens (CASE, CTN, PKT, PK, BOX, BAG, DZN, GROSS, PAIR, TH, ...)
+    # need no identity entry: normalize_uom_quantity falls back to the token itself.
     "DOZ": "DZN",
     "DOZEN": "DZN",
-    "GROSS": "GROSS",
     "GRS": "GROSS",
-    "PAIR": "PAIR",
     "PR": "PAIR",
     "PRS": "PAIR",
     "PAIRS": "PAIR",
     "THOUSAND": "TH",
-    "TH": "TH",
+    "CASES": "CASE",
+    "CS": "CASE",
+    "CTNS": "CTN",
+    "CARTON": "CTN",
+    "CARTONS": "CTN",
+    "PKTS": "PKT",
+    "PACKET": "PKT",
+    "PACKETS": "PKT",
+    "PKG": "PK",
+    "PKGS": "PK",
+    "PKS": "PK",
+    "PLT": "PALLET",
+    "PALLETS": "PALLET",
+    "BX": "BOX",
+    "BOXES": "BOX",
+    "BAGS": "BAG",
+    "CRATES": "CRATE",
+    "PACKS": "PACK",
 }
 
 
@@ -150,7 +166,7 @@ def normalize_uom_quantity(
     unit_weight_kg: float | None = 1.0,
 ) -> float:
     """
-    Converts heterogeneous supplier dispatch quantities (BOX_100, PK_50, MT, LB, GMS, DZN, GROSS, PAIR)
+    Converts heterogeneous supplier dispatch quantities (BOX_100, PK_50, CASE_24, PKT_12, CTN_50, MT, LB, GMS, DZN, GROSS, PAIR)
     into the canonical ITEM_MASTER base_uom (EA, KG, LTR, MTR).
     """
     if raw_qty is None:
@@ -166,9 +182,22 @@ def normalize_uom_quantity(
     tgt = (target_uom or "EA").strip().upper()
     ea_synonyms = {"EA", "EACH", "PCS", "PIECES", "NOS", "UNITS", "NO"}
 
-    pack_match = re.match(r"^(?:BOX|BAG|CRATE|PACK|PK|PALLET)[_\s\-/](\d+)$", src)
+    # Delimiter is optional so delimiterless forms (e.g. CS100, PKT12) also match.
+    pack_match = re.match(
+        r"^(?:CASES|CARTONS|PACKETS|BOXES|CRATES|PACKS|BAGS|PALLETS|"
+        r"CTNS|PKTS|PKGS|PKS|CASE|CARTON|PACKET|PALLET|"
+        r"BOX|BAG|CRATE|PACK|CTN|PKT|PKG|PLT|CS|BX|PK)[_\s\-/]*(\d+)$",
+        src,
+    )
     if pack_match and (tgt in ea_synonyms or UOM_SYNONYM_MAP.get(tgt) in ea_synonyms):
         return round(qty * float(pack_match.group(1)), 2)
+    if (
+        pack_match
+        and UOM_SYNONYM_MAP.get(tgt, tgt) == "KG"
+        and unit_weight_kg
+        and unit_weight_kg > 0
+    ):
+        return round(qty * float(pack_match.group(1)) * float(unit_weight_kg), 2)
 
     if src in {"DZN", "DOZ", "DOZEN"} and tgt in ea_synonyms:
         return round(qty * 12.0, 2)
@@ -187,7 +216,9 @@ def normalize_uom_quantity(
     if src == tgt:
         return round(qty, 2)
 
-    if src in {"BOX", "BAG", "CRATE", "PACK", "PK", "PALLET"} and tgt in ea_synonyms:
+    # pack_size_ea defaults to 1.0 meaning "unknown": both bare-pack branches
+    # below treat <= 1.0 as unknown and fall back to 100.0 (see -> KG branch).
+    if src in {"BOX", "BAG", "CRATE", "PACK", "PK", "PALLET", "CASE", "CTN", "PKT"} and tgt in ea_synonyms:
         multiplier = float(pack_size_ea) if pack_size_ea and pack_size_ea > 1.0 else 100.0
         return round(qty * multiplier, 2)
 
@@ -221,9 +252,10 @@ def normalize_uom_quantity(
     if src in {"MM", "MILLIMETER"} and tgt in {"MTR", "M", "METER"}:
         return round(qty / 1000.0, 3)
 
-    if src in {"BOX", "BAG", "CRATE", "PACK"} and tgt == "KG":
+    if src in {"BOX", "BAG", "CRATE", "PACK", "PK", "PALLET", "CASE", "CTN", "PKT"} and tgt == "KG":
         if unit_weight_kg and unit_weight_kg > 0:
-            effective_pack = float(pack_size_ea) if pack_size_ea and pack_size_ea > 0 else 100.0
+            # Align with the -> EA branch: default pack_size_ea=1.0 is "unknown" -> 100.0.
+            effective_pack = float(pack_size_ea) if pack_size_ea and pack_size_ea > 1.0 else 100.0
             return round(qty * effective_pack * float(unit_weight_kg), 2)
         return 0.0
 
@@ -503,7 +535,7 @@ def parse_asn_date(raw_date_str: str | None, supplier_date_fmt: str | None = "YY
                     return date(year, second, first)
                 if second > 12:
                     return date(year, first, second)
-                if fmt_pref in ("MM/DD/YYYY", "MM-DD-YYYY", "MM.DD.YYYY"):
+                if fmt_pref.startswith(("MM", "M/", "M-", "M.", "M ")):
                     return date(year, first, second)
                 return date(year, second, first)
             except ValueError:
@@ -512,6 +544,12 @@ def parse_asn_date(raw_date_str: str | None, supplier_date_fmt: str | None = "YY
     for fmt in (
         "%d-%b-%Y", "%d/%b/%Y", "%d.%b.%Y", "%d %b %Y", "%d %B %Y",
         "%d-%b-%y", "%d/%b/%y", "%d.%b.%y", "%d %b %y",
+        "%d-%B-%Y", "%d/%B/%Y", "%d.%B.%Y",
+        "%d-%B-%y", "%d/%B/%y", "%d.%B.%y", "%d %B %y",
+        "%d. %b %Y", "%d. %B %Y", "%d. %b %y", "%d. %B %y",
+        "%b %d, %Y", "%B %d, %Y", "%b %d %Y", "%B %d %Y",
+        "%b-%d-%Y", "%B-%d-%Y", "%b-%d-%y", "%B-%d-%y",
+        "%b/%d/%Y", "%B/%d/%Y",
         "%Y/%m/%d", "%d-%m-%Y",
     ):
         try:
